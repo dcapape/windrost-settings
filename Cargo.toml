@@ -1,0 +1,16 @@
+[package]
+name = "windrost-settings"
+version = "0.1.0"
+edition = "2024"
+description = "The settings of the system in one plain and fast window, for Windows 10 and 11 and for mi-os"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/dcapape/windrost-settings"
+
+# It has no dependencies: everything comes from Windows.
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+# So that it can also be built from inside another project.
+[workspace]

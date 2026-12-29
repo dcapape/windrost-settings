@@ -1,0 +1,174 @@
+//! What the system says about itself, asked in ways that mi-os and Windows share.
+
+use crate::native::{find_function, until_null, wide};
+use std::arch::x86_64::__cpuid;
+use std::ffi::{CStr, c_void};
+use std::ptr::null_mut;
+
+/// `RTL_OSVERSIONINFOW`.
+#[repr(C)]
+struct Version {
+    size: u32,
+    major: u32,
+    minor: u32,
+    build: u32,
+    platform: u32,
+    text: [u16; 128],
+}
+
+/// `MEMORYSTATUSEX`.
+#[repr(C)]
+#[derive(Default)]
+struct Memory {
+    size: u32,
+    load: u32,
+    total: u64,
+    free: u64,
+    rest: [u64; 5],
+}
+
+#[link(name = "ntdll", kind = "raw-dylib")]
+unsafe extern "system" {
+    /// `GetVersionExW` lies to programs whose manifest does not name the current Windows.
+    fn RtlGetVersion(version: *mut Version) -> i32;
+}
+
+#[link(name = "kernel32", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn GetActiveProcessorCount(group: u16) -> u32;
+    fn GetDiskFreeSpaceExW(
+        folder: *const u16,
+        available: *mut u64,
+        total: *mut u64,
+        free: *mut u64,
+    ) -> i32;
+    fn GetWindowsDirectoryW(target: *mut u16, size: u32) -> u32;
+    fn GlobalMemoryStatusEx(memory: *mut Memory) -> i32;
+}
+
+/// The version of mi-os, if this is mi-os: its `kernel32.dll` has a function that says it.
+fn mi_os_version() -> Option<String> {
+    type Say = unsafe extern "system" fn() -> *const i8;
+    let address = find_function(c"MiosVersion")?;
+    // SAFETY: it is the type of that function, and what it gives ends in a null and is never freed.
+    unsafe {
+        let say = std::mem::transmute::<*const c_void, Say>(address);
+        Some(CStr::from_ptr(say()).to_string_lossy().into_owned())
+    }
+}
+
+pub fn is_mi_os() -> bool {
+    mi_os_version().is_some()
+}
+
+pub fn name() -> String {
+    if let Some(version) = mi_os_version() {
+        return format!("mi-os {version}");
+    }
+    let mut version = Version {
+        size: size_of::<Version>() as u32,
+        major: 0,
+        minor: 0,
+        build: 0,
+        platform: 0,
+        text: [0; 128],
+    };
+    // SAFETY: the structure says its size.
+    unsafe { RtlGetVersion(&mut version) };
+    windows_name(version.major, version.build)
+}
+
+/// Windows 11 still says it is version 10.
+fn windows_name(major: u32, build: u32) -> String {
+    const FIRST_11: u32 = 22000;
+    let number = match (major, build) {
+        (10, FIRST_11..) => 11,
+        _ => major,
+    };
+    format!("Windows {number} (compilación {build})")
+}
+
+/// As its maker calls it.
+pub fn processor() -> String {
+    const LAST: u32 = 0x8000_0004;
+    if __cpuid(0x8000_0000).eax < LAST {
+        return "x86-64".into();
+    }
+    let parts = (LAST - 2..=LAST).map(__cpuid);
+    let bytes: Vec<u8> = parts
+        .flat_map(|part| [part.eax, part.ebx, part.ecx, part.edx])
+        .flat_map(u32::to_le_bytes)
+        .take_while(|&byte| byte != 0)
+        .collect();
+    // Some fill it in with spaces.
+    let text = String::from_utf8_lossy(&bytes);
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn processors() -> u32 {
+    const ALL_GROUPS: u16 = 0xFFFF;
+    // SAFETY: it carries no pointers.
+    unsafe { GetActiveProcessorCount(ALL_GROUPS) }
+}
+
+/// The whole memory and what is free, in bytes.
+pub fn memory() -> Option<(u64, u64)> {
+    let mut memory = Memory {
+        size: size_of::<Memory>() as u32,
+        ..Memory::default()
+    };
+    // SAFETY: the structure says its size.
+    let done = unsafe { GlobalMemoryStatusEx(&mut memory) };
+    (done != 0).then_some((memory.total, memory.free))
+}
+
+/// The disk the system is on, such as `C:`, its size and what is free.
+pub fn disk() -> Option<(String, u64, u64)> {
+    let mut folder = [0; 260];
+    let (mut total, mut free) = (0, 0);
+    // SAFETY: the room of the text is given, and the root ends in a null.
+    unsafe {
+        GetWindowsDirectoryW(folder.as_mut_ptr(), folder.len() as u32);
+        let letter: String = until_null(&folder).chars().take(2).collect();
+        let root = wide(&format!("{letter}\\"));
+        let done = GetDiskFreeSpaceExW(root.as_ptr(), null_mut(), &mut total, &mut free);
+        (done != 0).then_some((letter, total, free))
+    }
+}
+
+/// With at most one decimal, and a comma.
+pub fn size(bytes: u64) -> String {
+    const MEGABYTE: u64 = 1 << 20;
+    const GIGABYTE: u64 = 1 << 30;
+    // Rounded, it would be written "1024 MB".
+    if bytes < GIGABYTE - MEGABYTE / 2 {
+        return format!("{} MB", (bytes + MEGABYTE / 2) / MEGABYTE);
+    }
+    let tenths = (u128::from(bytes) * 10 + u128::from(GIGABYTE / 2)) / u128::from(GIGABYTE);
+    match tenths % 10 {
+        0 => format!("{} GB", tenths / 10),
+        rest => format!("{},{rest} GB", tenths / 10),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes() {
+        assert_eq!(size(0), "0 MB");
+        assert_eq!(size(640 << 20), "640 MB");
+        assert_eq!(size((1 << 30) - 1), "1 GB");
+        assert_eq!(size(2 << 30), "2 GB");
+        assert_eq!(size((5 << 30) + (100 << 20)), "5,1 GB");
+        assert_eq!(size(u64::MAX), "17179869184 GB");
+    }
+
+    #[test]
+    fn names_of_windows() {
+        assert_eq!(windows_name(10, 19045), "Windows 10 (compilación 19045)");
+        assert_eq!(windows_name(10, 22000), "Windows 11 (compilación 22000)");
+        assert_eq!(windows_name(10, 26300), "Windows 11 (compilación 26300)");
+    }
+}
