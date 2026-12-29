@@ -28,16 +28,48 @@ struct New {
     item: Item,
 }
 
-/// `NMTREEVIEWW`, up to the row that is now selected.
+/// `NMHDR`. It goes apart because in 64 bits it ends with a gap, and what follows it does not fill
+/// that gap.
 #[repr(C)]
-pub struct Notice {
+pub struct Header {
     pub window: usize,
     id: usize,
     pub code: i32,
-    action: u32,
-    old: [u64; 7],
-    new: [u64; 7],
 }
+
+/// `TVITEMW`.
+#[repr(C)]
+struct Told {
+    mask: u32,
+    item: usize,
+    state: [u32; 2],
+    text: usize,
+    text_size: i32,
+    image: i32,
+    selected_image: i32,
+    children: i32,
+    data: usize,
+}
+
+/// `NMTREEVIEWW`, up to the row that is now selected.
+#[repr(C)]
+pub struct Notice {
+    pub header: Header,
+    action: u32,
+    old: Told,
+    new: Told,
+}
+
+// The places that Windows gives them.
+#[cfg(target_pointer_width = "64")]
+const _: () = {
+    use std::mem::offset_of;
+    assert!(size_of::<Item>() == 80 && offset_of!(Item, data) == 48);
+    assert!(offset_of!(New, item) == 16);
+    assert!(offset_of!(Notice, action) == 24);
+    assert!(offset_of!(Notice, new) == 88);
+    assert!(offset_of!(Notice, new) + offset_of!(Told, data) == 136);
+};
 
 impl Notice {
     /// `TVN_SELCHANGEDW`.
@@ -45,7 +77,7 @@ impl Notice {
 
     /// The number that row was added with.
     pub fn row(&self) -> usize {
-        self.new[6] as usize
+        self.new.data
     }
 }
 

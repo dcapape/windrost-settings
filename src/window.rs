@@ -1,7 +1,7 @@
 //! The window: the tree of pages on the left and the chosen one on the right.
 
 use crate::native::*;
-use crate::tree::{Notice, Tree};
+use crate::tree::{Header, Notice, Tree};
 use crate::{CLASS, Page, TITLE, about, address, cards, clock, formats, netsh, proxy, region};
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -621,7 +621,8 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
             // SAFETY: it starts with an `NMHDR`, and if it is that code it is the whole of it.
             unsafe {
                 let notice = l as *const Notice;
-                if (*notice).window == app.tree.window.0 && (*notice).code == Notice::SELECTED {
+                let header = l as *const Header;
+                if (*header).window == app.tree.window.0 && (*header).code == Notice::SELECTED {
                     // While it is being filled in, or when it is this program that selects it, it
                     // is the same one or there is still none.
                     let page = Page::ALL.get((*notice).row()).copied();
