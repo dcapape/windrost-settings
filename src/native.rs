@@ -226,8 +226,14 @@ unsafe extern "system" {
 
 #[link(name = "kernel32", kind = "raw-dylib")]
 unsafe extern "system" {
+    fn FileTimeToSystemTime(units: *const i64, time: *mut SystemTime) -> i32;
     fn GetLocalTime(time: *mut SystemTime);
     fn GetModuleHandleW(name: *const u16) -> usize;
+    fn SystemTimeToTzSpecificLocalTime(
+        zone: *const c_void,
+        universal: *const SystemTime,
+        local: *mut SystemTime,
+    ) -> i32;
     fn LoadLibraryExW(name: *const u16, file: usize, flags: u32) -> usize;
     fn GetProcAddress(module: usize, name: *const i8) -> *const c_void;
     fn GlobalAlloc(flags: u32, size: usize) -> usize;
@@ -529,6 +535,17 @@ pub fn announce_formats() {
 }
 
 // --- Dates ---
+
+/// The local time of a `FILETIME`.
+pub fn local_from_units(units: i64) -> SystemTime {
+    let (mut universal, mut local) = (SystemTime::default(), SystemTime::default());
+    // SAFETY: the pointers are valid during the calls. Without a zone, it is the one that is set.
+    unsafe {
+        FileTimeToSystemTime(&units, &mut universal);
+        SystemTimeToTzSpecificLocalTime(null(), &universal, &mut local);
+    }
+    local
+}
 
 pub fn local_time() -> SystemTime {
     let mut time = SystemTime::default();

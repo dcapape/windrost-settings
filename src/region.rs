@@ -106,7 +106,9 @@ fn languages() -> Vec<Named> {
         let shown = data(wide(&name).as_ptr(), SHOWN_NAME);
         (name, shown)
     };
-    names.into_iter().map(describe).collect()
+    let mut all: Vec<Named> = names.into_iter().map(describe).collect();
+    all.sort_by_cached_key(|(_, shown)| sorting_key(shown));
+    all
 }
 
 /// A drop-down list with names.

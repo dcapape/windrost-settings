@@ -11,7 +11,7 @@ system that runs Windows programs. Its interface is in Spanish.
 
 | Page | What it has | Opens with |
 |---|---|---|
-| Fecha y hora | Time zone and daylight saving time | `hora` |
+| Fecha y hora | Time zone and daylight saving time; in mi-os, also the clock of the taskbar and Internet time | `hora` |
 | Región | Country, first day of the week, and how dates and times are written | `región` |
 | Números | Decimal and thousands separators, digits, groups, negative numbers, lists and measures | `números` |
 | Moneda | Symbol, position, separators and digits of the amounts of money | `moneda` |
@@ -28,8 +28,10 @@ same functions as any other program: `SetDynamicTimeZoneInformation`, `SetUserGe
 
 - The language of the formats can only be chosen in mi-os: Windows does not let programs change it.
   There, the page shows it and has a button that opens the page of Windows.
-- Network time, languages, keyboard and voice are not included.
-- Calendars, native digits and the symbol of negative numbers are not included either.
+- The clock of the taskbar and Internet time can only be changed in mi-os: Windows has no functions for
+  them. There, a button opens the page of Windows. In mi-os they are in the same registry values as in
+  Windows, and `w32tm.exe` sets the time.
+- The languages of the system, keyboard, voice, other calendars and native digits are not included.
 
 ## State
 

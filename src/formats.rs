@@ -50,6 +50,7 @@ mod kind {
     pub const THOUSANDS: u32 = 0x0F;
     pub const GROUPS: u32 = 0x10;
     pub const DIGITS: u32 = 0x11;
+    pub const NEGATIVE_SIGN: u32 = 0x51;
     pub const LEADING_ZERO: u32 = 0x12;
     pub const SYMBOL: u32 = 0x14;
     pub const MONEY_DECIMAL: u32 = 0x16;
@@ -159,7 +160,7 @@ const DATES: [Setting; 6] = [
     },
 ];
 
-const NUMBERS: [Setting; 8] = [
+const NUMBERS: [Setting; 9] = [
     Setting {
         name: "Símbolo decimal",
         kinds: &[kind::DECIMAL],
@@ -176,12 +177,18 @@ const NUMBERS: [Setting; 8] = [
         name: "Separador de miles",
         kinds: &[kind::THOUSANDS],
         choices: thousands,
-        show: as_is,
+        show: name_spaces,
     },
     Setting {
         name: "Grupos de cifras",
         kinds: &[kind::GROUPS],
         choices: || groups(&current(kind::THOUSANDS)),
+        show: as_is,
+    },
+    Setting {
+        name: "Signo negativo",
+        kinds: &[kind::NEGATIVE_SIGN],
+        choices: negative_signs,
         show: as_is,
     },
     Setting {
@@ -257,7 +264,7 @@ const MONEY: [Setting; 7] = [
         name: "Separador de miles",
         kinds: &[kind::MONEY_THOUSANDS],
         choices: thousands,
-        show: as_is,
+        show: name_spaces,
     },
     Setting {
         name: "Grupos de cifras",
@@ -312,6 +319,21 @@ fn thousands() -> Vec<Choice> {
     all.map(symbol).into()
 }
 
+/// Some languages have a narrow one, or one where the line does not break.
+fn name_spaces(value: &str) -> String {
+    match value.trim() {
+        "" if value.is_empty() => "Ninguno".into(),
+        "" => "Espacio".into(),
+        value => value.into(),
+    }
+}
+
+fn negative_signs() -> Vec<Choice> {
+    [("-", "guion"), ("\u{2212}", "signo menos")]
+        .map(symbol)
+        .into()
+}
+
 fn lists() -> Vec<Choice> {
     [(";", "punto y coma"), (",", "coma")].map(symbol).into()
 }
@@ -337,7 +359,9 @@ fn sample(decimal: u32) -> String {
 }
 
 fn negatives(number: &str) -> Vec<Choice> {
-    let all = ["(n)", "-n", "- n", "n-", "n -"].map(|shown| shown.replace('n', number));
+    let sign = current(kind::NEGATIVE_SIGN);
+    let write = |shown: &str| shown.replace('-', &sign).replace('n', number);
+    let all = ["(n)", "-n", "- n", "n-", "n -"].map(write);
     numbered(all.iter().map(String::as_str))
 }
 
@@ -370,8 +394,12 @@ const NEGATIVE: [&str; 16] = [
 ];
 
 fn money(orders: &[&str], number: &str, symbol: &str) -> Vec<Choice> {
-    // The number goes first: the symbol may have any letter.
-    let write = |order: &&str| order.replace('n', number).replace('$', symbol);
+    let sign = current(kind::NEGATIVE_SIGN);
+    // The symbol goes last: it may have any letter.
+    let write = |order: &&str| {
+        let order = order.replace('-', &sign).replace('n', number);
+        order.replace('$', symbol)
+    };
     let all: Vec<String> = orders.iter().map(write).collect();
     numbered(all.iter().map(String::as_str))
 }
@@ -404,7 +432,7 @@ fn example() -> SystemTime {
     }
 }
 
-pub fn write_date(date: &SystemTime, format: &str) -> String {
+fn write_date(date: &SystemTime, format: &str) -> String {
     let (format, mut text) = (wide(format), [0; 256]);
     let (room, size) = (text.as_mut_ptr(), text.len() as i32);
     // SAFETY: the format ends in a null and the room is given.
@@ -412,7 +440,7 @@ pub fn write_date(date: &SystemTime, format: &str) -> String {
     until_null(&text)
 }
 
-pub fn write_time(time: &SystemTime, format: &str) -> String {
+fn write_time(time: &SystemTime, format: &str) -> String {
     let (format, mut text) = (wide(format), [0; 256]);
     // SAFETY: same as above.
     unsafe {
@@ -420,6 +448,13 @@ pub fn write_time(time: &SystemTime, format: &str) -> String {
         GetTimeFormatEx(null(), 0, time, format.as_ptr(), room, size);
     }
     until_null(&text)
+}
+
+/// A date and its time, with the formats of the user.
+pub fn write_moment(moment: &SystemTime) -> String {
+    let date = write_date(moment, &current(kind::LONG_DATE));
+    let time = write_time(moment, &current(kind::SHORT_TIME));
+    format!("{date}, {time}")
 }
 
 fn show_date(format: &str) -> String {

@@ -10,7 +10,9 @@ mod formats;
 mod manifest;
 mod native;
 mod region;
+mod registry;
 mod system;
+mod taskbar;
 mod window;
 mod zones;
 

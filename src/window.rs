@@ -120,13 +120,14 @@ impl Builder<'_> {
         control
     }
 
-    pub fn button(&mut self, text: &str, id: u16) {
+    pub fn button(&mut self, text: &str, id: u16) -> Window {
         /// The letters are not all as wide, but there is room to spare.
         const LETTER: i32 = 7;
         let width = 90.max(24 + LETTER * text.chars().count() as i32);
         let what = ("BUTTON", text, ws::TAB_STOP, id);
-        self.add(what, (0, self.y + 12), (Some(width), 26));
+        let control = self.add(what, (0, self.y + 12), (Some(width), 26));
         self.y += 12 + 26;
+        control
     }
 }
 
@@ -349,7 +350,7 @@ impl App {
             return Ok(());
         };
         match &mut *content {
-            Some(Content::Clock(clock)) => clock.apply(),
+            Some(Content::Clock(clock)) => clock.apply(self.window),
             Some(Content::Region(region)) => region.apply(),
             Some(Content::Formats(formats)) => formats.apply(),
             Some(Content::About(_)) | None => Ok(()),

@@ -1,10 +1,10 @@
 //! The date and time page.
 
-use crate::formats::{data, write_date};
+use crate::formats::write_moment;
 use crate::native::{Window, local_time};
+use crate::taskbar::Extras;
 use crate::window::{Builder, cb};
 use crate::zones::{self, Zone};
-use std::ptr::null;
 
 const ZONE: u16 = 200;
 const DAYLIGHT: u16 = 201;
@@ -15,6 +15,8 @@ pub struct Clock {
     now: Window,
     choice: Window,
     daylight: Window,
+    /// Only in mi-os.
+    extras: Option<Extras>,
     zones: Vec<Zone>,
 }
 
@@ -23,8 +25,8 @@ impl Clock {
         let now = builder.row("Ahora", "");
         let choice = builder.choice("Zona horaria", ZONE);
         let daylight = builder.check("Horario de verano", DAYLIGHT);
-        // mi-os cannot set the time over the network yet.
-        if !crate::system::is_mi_os() {
+        let extras = crate::system::is_mi_os().then(|| Extras::build(builder));
+        if extras.is_none() {
             builder.button("Más opciones en Windows", MORE);
         }
         let zones = zones::all();
@@ -35,6 +37,7 @@ impl Clock {
             now,
             choice,
             daylight,
+            extras,
             zones,
         };
         clock.refresh();
@@ -43,12 +46,7 @@ impl Clock {
 
     /// With the formats of the user.
     pub fn show_time(&self) {
-        const LONG_DATE: u32 = 0x20;
-        const SHORT_TIME: u32 = 0x79;
-        let now = local_time();
-        let date = write_date(&now, &data(null(), LONG_DATE));
-        let time = crate::formats::write_time(&now, &data(null(), SHORT_TIME));
-        self.now.set_text(&format!("{date}, {time}"));
+        self.now.set_text(&write_moment(&local_time()));
     }
 
     fn is_open(&self) -> bool {
@@ -57,6 +55,9 @@ impl Clock {
 
     pub fn refresh(&self) {
         self.show_time();
+        if let Some(extras) = &self.extras {
+            extras.refresh();
+        }
         // While someone is choosing, it is left alone.
         if self.is_open() {
             return;
@@ -86,12 +87,19 @@ impl Clock {
                 window.open(MORE_IN_WINDOWS);
                 false
             }
-            _ => false,
+            _ => {
+                let extras = self.extras.as_ref();
+                extras.is_some_and(|extras| extras.command(window, id, notice))
+            }
         }
     }
 
     /// Sets the zone that has been chosen, if anything is different. If it cannot, says why.
-    pub fn apply(&self) -> Result<(), String> {
+    pub fn apply(&self, window: Window) -> Result<(), String> {
+        if let Some(extras) = &self.extras {
+            let result = extras.apply(window);
+            result.map_err(|error| format!("No se puede guardar.\r\n\r\n{error}"))?;
+        }
         if self.is_open() {
             return Ok(());
         }
