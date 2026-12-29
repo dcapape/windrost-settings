@@ -1,7 +1,6 @@
 # Windrost Settings
 
-The settings of the system in one plain window: a list of pages, a single level, and nothing else to
-load. It is a native Win32 program written in Rust, with no dependencies, in a single file of about
+The settings of the system in one plain window: a tree with a few pages, and nothing else to load. It is a native Win32 program written in Rust, with no dependencies, in a single file of about
 half a megabyte.
 
 It works on Windows 10 (1709 or later) and 11, and it is the settings window of mi-os, an operating
@@ -13,8 +12,12 @@ system that runs Windows programs. Its interface is in Spanish.
 |---|---|---|
 | Fecha y hora | Time zone and daylight saving time; in mi-os, also the clock of the taskbar and Internet time | `hora` |
 | Región | Country, first day of the week, and how dates and times are written | `región` |
-| Números | Decimal and thousands separators, digits, groups, negative numbers, lists and measures | `números` |
-| Moneda | Symbol, position, separators and digits of the amounts of money | `moneda` |
+| Región → Números | Decimal and thousands separators, digits, groups, negative numbers, lists and measures | `números` |
+| Región → Moneda | Symbol, position, separators and digits of the amounts of money | `moneda` |
+| Red | Each network card: state, addresses, DNS servers and data. Turning it off and on, changing its name and asking for the address again. It can be copied as text | `red` |
+| Red → IPv4 | Address, mask, gateway and DNS servers, automatic or chosen | `ipv4` |
+| Red → IPv6 | The same, with IPv6 | `ipv6` |
+| Red → Proxy | Proxy server and its exceptions; on Windows, also automatic detection and the script | `proxy` |
 | Acerca de | System, processor, memory and disk, which can be copied as text | `acerca` |
 
 `windrost-settings región` opens that page. The names Windows gives them, such as
@@ -22,7 +25,12 @@ system that runs Windows programs. Its interface is in Spanish.
 
 **Changes are applied as soon as something is chosen**, for the whole system or the user, with the
 same functions as any other program: `SetDynamicTimeZoneInformation`, `SetUserGeoName` and
-`SetLocaleInfoW`.
+`SetLocaleInfoW`. The addresses and the proxy are the exception: half of an address would leave the
+computer without a network, so they have a **Guardar** button.
+
+The network is changed with `netsh` and `ipconfig`, on both systems, and only what is different. On
+Windows, that needs an administrator: the window asks for permission when saving, and not before. The
+proxy belongs to the user and is changed with `wininet.dll`.
 
 ## Differences between systems
 
@@ -31,13 +39,17 @@ same functions as any other program: `SetDynamicTimeZoneInformation`, `SetUserGe
 - The clock of the taskbar and Internet time can only be changed in mi-os: Windows has no functions for
   them. There, a button opens the page of Windows. In mi-os they are in the same registry values as in
   Windows, and `w32tm.exe` sets the time.
+- Wi-Fi, VPN, airplane mode, mobile hotspot and data usage per program are only in Windows. The network
+  page has buttons there that open the pages of Windows.
+- Several addresses on a card, WINS, metrics and sharing are not included. A card that has several IPv4
+  addresses is left with one if its address is changed here.
 - The languages of the system, keyboard, voice, other calendars and native digits are not included.
 
 ## State
 
 The tests that change settings are run in mi-os, in a virtual machine. On Windows it has only been
-checked that all the functions it uses exist: **changing the region, number and money formats has not
-been tested there yet**.
+checked that all the functions it uses exist: **changing the region, number and money formats, the
+network and the proxy has not been tested there yet**.
 
 ## Build
 

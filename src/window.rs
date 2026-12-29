@@ -1,20 +1,30 @@
-//! The window: the list of pages on the left and the chosen one on the right.
+//! The window: the tree of pages on the left and the chosen one on the right.
 
 use crate::native::*;
-use crate::{CLASS, Page, TITLE, about, clock, formats, region};
+use crate::tree::{Notice, Tree};
+use crate::{CLASS, Page, TITLE, about, address, cards, clock, formats, netsh, proxy, region};
 use std::cell::{Cell, OnceCell, RefCell};
 
 /// The measures are for a screen at 100 %, and are multiplied by the scale of the one it is on.
-const SIZE: (i32, i32) = (720, 440);
-const SMALLEST: (i32, i32) = (520, 340);
-const LIST_WIDTH: i32 = 180;
-const LIST_ROW: i32 = 32;
+const SIZE: (i32, i32) = (760, 560);
+const SMALLEST: (i32, i32) = (540, 340);
+const TREE_WIDTH: i32 = 190;
+const TREE_ROW: i32 = 32;
+/// Where the title of the page and its controls start.
+const TITLE_TOP: i32 = 14;
+const TOP: i32 = 60;
 const MARGIN: i32 = 20;
 const LABEL_WIDTH: i32 = 150;
 const ROW: i32 = 34;
+/// Where what goes after the names starts.
+const VALUE: i32 = LABEL_WIDTH + 12;
+const FIELD_WIDTH: i32 = 220;
+const LINE: i32 = 16;
+const BUTTON_HEIGHT: i32 = 26;
+const BUTTON_GAP: i32 = 12;
 
 mod id {
-    pub const LIST: u16 = 100;
+    pub const TREE: u16 = 100;
     /// The names of what is shown, which are written in gray.
     pub const LABEL: u16 = 101;
     pub const TEXT: u16 = 102;
@@ -39,11 +49,19 @@ pub mod cb {
     }
 }
 
+/// The notices of the fields to write in.
+pub mod field {
+    pub const CHANGED: u16 = 0x300;
+}
+
 /// What a page has inside.
 pub enum Content {
     Clock(clock::Clock),
     Region(region::Region),
     Formats(formats::Formats),
+    Network(cards::Page),
+    Address(address::Page),
+    Proxy(proxy::Page),
     About(about::About),
 }
 
@@ -54,6 +72,8 @@ struct Placed {
     y: i32,
     width: Option<i32>,
     height: i32,
+    /// It is as tall as the lines it has, and moves what is below.
+    is_lines: bool,
 }
 
 /// Puts the controls of a page one below another.
@@ -79,6 +99,7 @@ impl Builder<'_> {
             y,
             width,
             height,
+            is_lines: false,
         });
         control
     }
@@ -92,7 +113,7 @@ impl Builder<'_> {
     pub fn row(&mut self, name: &str, value: &str) -> Window {
         self.label(name);
         let what = ("STATIC", value, TEXT_STYLE, id::TEXT);
-        let control = self.add(what, (LABEL_WIDTH + 12, self.y), (None, ROW));
+        let control = self.add(what, (VALUE, self.y), (None, ROW));
         self.y += ROW;
         control
     }
@@ -104,7 +125,7 @@ impl Builder<'_> {
         const HEIGHT: i32 = 300;
         self.label(name);
         let style = DROP_DOWN_LIST | ws::VSCROLL | ws::TAB_STOP;
-        let at = (LABEL_WIDTH + 12, self.y + 5);
+        let at = (VALUE, self.y + 5);
         let control = self.add(("COMBOBOX", "", style, id), at, (None, HEIGHT));
         self.y += ROW;
         control
@@ -115,19 +136,84 @@ impl Builder<'_> {
         const CHECK_BOX: u32 = 3;
         self.label(name);
         let what = ("BUTTON", "", CHECK_BOX | ws::TAB_STOP, id);
-        let control = self.add(what, (LABEL_WIDTH + 12, self.y), (None, ROW));
+        let control = self.add(what, (VALUE, self.y), (None, ROW));
         self.y += ROW;
         control
     }
 
-    pub fn button(&mut self, text: &str, id: u16) -> Window {
+    /// A name and several lines, as many as its text has.
+    pub fn lines(&mut self, name: &str) -> Window {
+        /// `SS_NOPREFIX`: the others are only for one line.
+        const STYLE: u32 = 0x80;
+        self.label(name);
+        // The first one is at the height of the name.
+        let at = (VALUE, self.y + (ROW - LINE) / 2);
+        let control = self.add(("STATIC", "", STYLE, id::TEXT), at, (None, LINE));
+        if let Some(placed) = self.placed.last_mut() {
+            placed.is_lines = true;
+        }
+        self.y += ROW;
+        control
+    }
+
+    /// A name and a field to write in.
+    pub fn field(&mut self, name: &str, id: u16) -> Window {
+        const SCROLLS: u32 = 0x80;
+        self.label(name);
+        let what = ("EDIT", "", SCROLLS | ws::TAB_STOP, id);
+        let control = self.add(what, (VALUE, self.y + 5), (Some(FIELD_WIDTH), 24));
+        self.y += ROW;
+        control
+    }
+
+    /// An explanation, in gray, below what has just been added.
+    pub fn note(&mut self, text: &str) {
+        self.add(
+            ("STATIC", text, TEXT_STYLE, id::LABEL),
+            (0, self.y),
+            (None, ROW),
+        );
+        self.y += ROW;
+    }
+
+    /// The name of what comes next.
+    pub fn heading(&mut self, text: &str) {
+        const BEFORE: i32 = 16;
+        let what = ("STATIC", text, TEXT_STYLE, id::TEXT);
+        self.add(what, (0, self.y + BEFORE), (None, ROW));
+        self.y += BEFORE + ROW - BUTTON_GAP;
+    }
+
+    fn button_at(&mut self, text: &str, id: u16, at: (i32, i32)) -> (Window, i32) {
         /// The letters are not all as wide, but there is room to spare.
         const LETTER: i32 = 7;
         let width = 90.max(24 + LETTER * text.chars().count() as i32);
         let what = ("BUTTON", text, ws::TAB_STOP, id);
-        let control = self.add(what, (0, self.y + 12), (Some(width), 26));
-        self.y += 12 + 26;
-        control
+        (self.add(what, at, (Some(width), BUTTON_HEIGHT)), width)
+    }
+
+    /// Next to the field that has just been added.
+    pub fn button_beside(&mut self, text: &str, id: u16) -> Window {
+        let at = (VALUE + FIELD_WIDTH + 8, self.y - ROW + 4);
+        self.button_at(text, id, at).0
+    }
+
+    /// One next to another.
+    pub fn buttons(&mut self, all: &[(&str, u16)]) -> Vec<Window> {
+        let y = self.y + BUTTON_GAP;
+        let mut x = 0;
+        let mut added = Vec::new();
+        for &(text, id) in all {
+            let (control, width) = self.button_at(text, id, (x, y));
+            added.push(control);
+            x += width + 8;
+        }
+        self.y = y + BUTTON_HEIGHT;
+        added
+    }
+
+    pub fn button(&mut self, text: &str, id: u16) -> Window {
+        self.buttons(&[(text, id)])[0]
     }
 }
 
@@ -147,12 +233,17 @@ enum Waiting {
 
 struct App {
     window: Window,
-    list: Window,
+    tree: Tree,
     title: Window,
     page: Cell<Page>,
     content: RefCell<Option<Content>>,
     waiting: Cell<Waiting>,
     placed: RefCell<Vec<Placed>>,
+    /// How much the page takes up, and how much of it has been left above.
+    height: Cell<i32>,
+    /// The lines that go after the first ones.
+    more_lines: RefCell<Vec<i32>>,
+    scroll: Cell<i32>,
     dpi: Cell<u32>,
     fonts: RefCell<Fonts>,
 }
@@ -171,12 +262,11 @@ impl App {
     }
 
     fn show(&self, page: Page) {
-        const SET_SELECTED: u32 = 0x186;
         // The focus cannot stay on something that is going to disappear.
-        self.list.focus();
+        self.tree.window.focus();
         self.page.set(page);
         let index = Page::ALL.iter().position(|&other| other == page);
-        self.list.send(SET_SELECTED, index.unwrap_or_default(), 0);
+        self.tree.select(index.unwrap_or_default());
         self.title.set_text(page.title());
         self.content.take();
         for placed in self.placed.take() {
@@ -194,49 +284,146 @@ impl App {
             Page::Region => Content::Region(region::Region::build(&mut builder)),
             Page::Numbers => Content::Formats(formats::Formats::numbers(&mut builder)),
             Page::Money => Content::Formats(formats::Formats::money(&mut builder)),
+            Page::Network => Content::Network(cards::Page::build(&mut builder)),
+            Page::Short => Content::Address(address::Page::build(&mut builder, false)),
+            Page::Long => Content::Address(address::Page::build(&mut builder, true)),
+            Page::Proxy => Content::Proxy(proxy::Page::build(&mut builder)),
             Page::About => Content::About(about::About::build(&mut builder)),
         };
+        self.height.set(TOP + builder.y + MARGIN);
+        self.scroll.set(0);
         *self.placed.borrow_mut() = builder.placed;
         *self.content.borrow_mut() = Some(content);
+        self.more_lines.take();
         self.place();
+        self.adapt();
+    }
+
+    /// The top and the height of each control, with the lines there are now.
+    fn tops(&self) -> Vec<(i32, i32)> {
+        let more = self.more_lines.borrow();
+        let mut more = more.iter();
+        let mut below = 0;
+        let placed = self.placed.borrow();
+        let tops = placed.iter().map(|placed| {
+            let y = placed.y + below;
+            let own = match placed.is_lines {
+                true => LINE * more.next().copied().unwrap_or_default(),
+                false => 0,
+            };
+            below += own;
+            (y, placed.height + own)
+        });
+        tops.collect()
+    }
+
+    /// Makes room for the lines there are now.
+    fn adapt(&self) {
+        let placed = self.placed.borrow();
+        let lines = placed.iter().filter(|placed| placed.is_lines);
+        let more = lines.map(|placed| placed.control.text().matches('\n').count() as i32);
+        let more: Vec<i32> = more.collect();
+        drop(placed);
+        if *self.more_lines.borrow() != more {
+            *self.more_lines.borrow_mut() = more;
+            self.place();
+            self.window.repaint();
+        }
     }
 
     fn place(&self) {
+        let more: i32 = self.more_lines.borrow().iter().sum();
+        let height = self.scaled(self.height.get() + LINE * more);
+        let page = self.window.client().bottom;
+        let scroll = self.scroll.get().clamp(0, (height - page).max(0));
+        self.scroll.set(scroll);
+        self.window.set_scroll(height, page, scroll);
+        // The bar may have appeared or gone away.
         let client = self.window.client();
-        let left = self.scaled(LIST_WIDTH + 1 + MARGIN);
+        let left = self.scaled(TREE_WIDTH + 1 + MARGIN);
         let end = client.right - self.scaled(MARGIN);
-        let list_top = self.scaled(6);
-        let list_width = self.scaled(LIST_WIDTH);
-        self.list
-            .place(0, list_top, list_width, client.bottom - list_top);
+        let tree_top = self.scaled(6);
+        let tree_width = self.scaled(TREE_WIDTH);
+        let tree = self.tree.window;
+        tree.place(0, tree_top, tree_width, client.bottom - tree_top);
+        let title_top = self.scaled(TITLE_TOP) - scroll;
         self.title
-            .place(left, self.scaled(14), end - left, self.scaled(32));
-        let top = self.scaled(60);
-        for placed in self.placed.borrow().iter() {
+            .place(left, title_top, end - left, self.scaled(32));
+        let top = self.scaled(TOP) - scroll;
+        for (placed, (y, height)) in self.placed.borrow().iter().zip(self.tops()) {
             let x = left + self.scaled(placed.x);
             let width = placed.width.map_or(end - x, |width| self.scaled(width));
-            let height = self.scaled(placed.height);
-            let y = top + self.scaled(placed.y);
+            let height = self.scaled(height);
+            let y = top + self.scaled(y);
             placed.control.place(x, y, width, height);
+        }
+    }
+
+    fn scroll_to(&self, position: i32) {
+        let before = self.scroll.replace(position);
+        self.place();
+        // It may have been at the end already.
+        if self.scroll.get() != before {
+            self.window.repaint();
+        }
+    }
+
+    /// What the bar has been asked for.
+    fn scroll_by_bar(&self, how: u16) {
+        let page = self.window.client().bottom;
+        let now = self.scroll.get();
+        self.scroll_to(match how {
+            0 => now - self.scaled(ROW),
+            1 => now + self.scaled(ROW),
+            2 => now - page,
+            3 => now + page,
+            4 | 5 => self.window.dragged_scroll(),
+            6 => 0,
+            7 => i32::MAX / 2,
+            _ => return,
+        });
+    }
+
+    /// If the control that has the focus is not seen, moves the page until it is.
+    fn show_focused(&self) {
+        let focused = focused();
+        let margin = self.scaled(MARGIN);
+        let page = self.window.client().bottom;
+        let found = {
+            let placed = self.placed.borrow();
+            let at = placed.iter().position(|placed| placed.control == focused);
+            // The height of a list is that of when it is open.
+            at.map(|at| self.tops()[at])
+                .map(|(y, height)| (y, height.min(ROW)))
+        };
+        let Some((y, height)) = found else {
+            return;
+        };
+        let top = self.scaled(TOP + y);
+        let bottom = top + self.scaled(height);
+        let scroll = self.scroll.get();
+        if top - margin < scroll {
+            self.scroll_to(top - margin);
+        } else if bottom + margin > scroll + page {
+            self.scroll_to(bottom + margin - page);
         }
     }
 
     /// Everything that depends on the scale of the screen, except the places.
     fn set_scale(&self, dpi: u32) {
-        const SET_ROW_HEIGHT: u32 = 0x1A0;
         const GEAR: char = '\u{E713}';
         const ACCENT: u32 = 0x00_78D7;
         self.dpi.set(dpi);
         let fonts = Fonts::load(dpi);
         self.title.send(wm::SET_FONT, fonts.title, 0);
-        self.list.send(wm::SET_FONT, fonts.text, 0);
+        self.tree.window.send(wm::SET_FONT, fonts.text, 0);
         for placed in self.placed.borrow().iter() {
             placed.control.send(wm::SET_FONT, fonts.text, 0);
         }
         // The old ones are deleted here, when nobody uses them.
         *self.fonts.borrow_mut() = fonts;
-        let row = self.scaled(LIST_ROW);
-        self.list.send(SET_ROW_HEIGHT, 0, row as isize);
+        self.tree
+            .set_scale(self.scaled(TREE_ROW), self.scaled(16), is_plain());
         for (which, side) in [(0, 16), (1, 32)] {
             let icon = icon(GEAR, self.scaled(side), ACCENT);
             // The old one, if there was one, is lost when the program closes.
@@ -244,59 +431,7 @@ impl App {
         }
     }
 
-    /// A row of the list of pages.
-    fn draw_row(&self, draw: &Draw) {
-        const SELECTED: u32 = 0x1;
-        const FOCUS: u32 = 0x10;
-        const HIDE_FOCUS: u32 = 0x200;
-        const SELECTED_COLOR: u32 = 0xD9_D9D9;
-        let Some(page) = Page::ALL.get(draw.item as usize) else {
-            return;
-        };
-        let window_color = system_color(color::WINDOW);
-        let text_color = system_color(color::WINDOW_TEXT);
-        let (background, text) = match draw.state & SELECTED != 0 {
-            false => (window_color, text_color),
-            true if is_plain() => (SELECTED_COLOR, text_color),
-            // Whoever uses a contrast theme needs its colors.
-            true => (
-                system_color(color::HIGHLIGHT),
-                system_color(color::HIGHLIGHT_TEXT),
-            ),
-        };
-        fill(draw.context, draw.area, background);
-        set_text_color(draw.context, text);
-        let fonts = self.fonts.borrow();
-        let icon = Rect {
-            left: draw.area.left + self.scaled(12),
-            right: draw.area.left + self.scaled(12 + 18),
-            ..draw.area
-        };
-        let drawing = page.icon().to_string();
-        draw_text(draw.context, fonts.icons, &drawing, icon, true);
-        let title = Rect {
-            left: icon.right + self.scaled(10),
-            ..draw.area
-        };
-        draw_text(draw.context, fonts.text, page.title(), title, false);
-        if draw.state & FOCUS != 0 && draw.state & HIDE_FOCUS == 0 {
-            draw_focus(draw.context, draw.area);
-        }
-    }
-
     fn command(&self, id: u16, notice: u16) {
-        const SELECTION_CHANGED: u16 = 1;
-        const GET_SELECTED: u32 = 0x188;
-        if id == id::LIST {
-            let index = self.list.send(GET_SELECTED, 0, 0) as usize;
-            let page = Page::ALL.get(index).copied();
-            if let Some(page) = page.filter(|&page| page != self.page.get())
-                && notice == SELECTION_CHANGED
-            {
-                self.show(page);
-            }
-            return;
-        }
         // Changing a control from here also gives notice, and then there is nothing to do.
         let Ok(content) = self.content.try_borrow() else {
             return;
@@ -305,6 +440,19 @@ impl App {
             Some(Content::Clock(clock)) => clock.command(self.window, id, notice),
             Some(Content::Region(region)) => region.command(self.window, id, notice),
             Some(Content::Formats(formats)) => formats.command(id, notice),
+            Some(Content::Network(page)) => {
+                page.command(self.window, id, notice);
+                self.adapt();
+                false
+            }
+            Some(Content::Address(page)) => {
+                page.command(self.window, id, notice);
+                false
+            }
+            Some(Content::Proxy(page)) => {
+                page.command(self.window, id, notice);
+                false
+            }
             Some(Content::About(about)) => {
                 about.command(self.window, id);
                 false
@@ -319,10 +467,33 @@ impl App {
 
     /// Another second has passed.
     fn tick(&self) {
-        if let Ok(content) = self.content.try_borrow()
-            && let Some(Content::Clock(clock)) = &*content
-        {
-            clock.show_time();
+        let Ok(content) = self.content.try_borrow() else {
+            return;
+        };
+        match &*content {
+            Some(Content::Clock(clock)) => clock.show_time(),
+            // Windows has many ways of saying that the network has changed. Looking is enough.
+            Some(Content::Network(page)) => page.refresh(),
+            Some(Content::Address(page)) => page.refresh(),
+            _ => {}
+        }
+        self.adapt();
+    }
+
+    /// What was being changed in the network has ended.
+    fn network_done(&self) {
+        let result = netsh::take_result();
+        if let Ok(content) = self.content.try_borrow() {
+            match &*content {
+                Some(Content::Network(page)) => page.done(),
+                Some(Content::Address(page)) => page.done(result.is_ok()),
+                _ => {}
+            }
+        }
+        self.adapt();
+        if let Err(problem) = result {
+            let start = "No se puede cambiar la red.";
+            self.window.error(&format!("{start}\r\n\r\n{problem}"));
         }
     }
 
@@ -340,7 +511,9 @@ impl App {
             Some(Content::Clock(clock)) => clock.refresh(),
             Some(Content::Region(region)) => region.refresh(),
             Some(Content::Formats(formats)) => formats.refresh(),
-            Some(Content::About(_)) | None => {}
+            Some(Content::Proxy(page)) => page.refresh(),
+            // The network is looked at every second.
+            Some(Content::Network(_) | Content::Address(_) | Content::About(_)) | None => {}
         }
     }
 
@@ -353,7 +526,8 @@ impl App {
             Some(Content::Clock(clock)) => clock.apply(self.window),
             Some(Content::Region(region)) => region.apply(),
             Some(Content::Formats(formats)) => formats.apply(),
-            Some(Content::About(_)) | None => Ok(()),
+            // The others do it when their button is pressed.
+            _ => Ok(()),
         }
     }
 }
@@ -361,6 +535,13 @@ impl App {
 /// Black on white, and not a contrast theme.
 fn is_plain() -> bool {
     system_color(color::WINDOW) == 0xFF_FFFF
+}
+
+/// For when the focus moves with the keys.
+pub fn show_focused() {
+    if let Some(app) = app() {
+        app.show_focused();
+    }
 }
 
 /// Brings the window that was already open to the front.
@@ -371,26 +552,28 @@ pub fn show_in(open: Window, page: Option<Page>) {
 }
 
 pub fn open(page: Page) -> bool {
-    /// `LBS_NOTIFY`, `LBS_OWNERDRAWFIXED`, `LBS_HASSTRINGS` and `LBS_NOINTEGRALHEIGHT`.
-    const LIST_STYLE: u32 = 0x1 | 0x10 | 0x40 | 0x100;
-    const ADD_ROW: u32 = 0x180;
     const SECOND: u32 = 1000;
     let Some(window) = Window::main(CLASS, TITLE, procedure) else {
         return false;
     };
     let dpi = window.dpi();
-    let list = window.control("LISTBOX", "", LIST_STYLE | ws::TAB_STOP, id::LIST);
+    let tree = Tree::new(window, id::TREE);
     for page in Page::ALL {
-        list.send_text(ADD_ROW, page.title());
+        let parent = page.parent();
+        let parent = parent.and_then(|parent| Page::ALL.iter().position(|&one| one == parent));
+        tree.add(parent, page.title(), page.icon());
     }
     let app: &'static App = Box::leak(Box::new(App {
         window,
-        list,
+        tree,
         title: window.control("STATIC", "", TEXT_STYLE, id::TEXT),
         page: Cell::new(page),
         content: RefCell::new(None),
         waiting: Cell::new(Waiting::Nothing),
         placed: RefCell::default(),
+        height: Cell::new(0),
+        more_lines: RefCell::default(),
+        scroll: Cell::new(0),
         dpi: Cell::new(dpi),
         fonts: RefCell::new(Fonts::load(dpi)),
     }));
@@ -401,7 +584,7 @@ pub fn open(page: Page) -> bool {
     window.place(area.left, area.top, width, height);
     app.show(page);
     window.show();
-    list.focus();
+    app.tree.window.focus();
     window.start_timer(SECOND);
     true
 }
@@ -419,7 +602,7 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
         wm::ERASE => {
             let result = default();
             let client = app.window.client();
-            let left = app.scaled(LIST_WIDTH);
+            let left = app.scaled(TREE_WIDTH);
             let line = Rect {
                 left,
                 right: left + 1,
@@ -434,10 +617,26 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
             smallest[6] = app.scaled(SMALLEST.0);
             smallest[7] = app.scaled(SMALLEST.1);
         }
-        wm::DRAW_ITEM => {
-            // SAFETY: it is a `DRAWITEMSTRUCT`, which lasts for the whole message.
-            app.draw_row(unsafe { &*(l as *const Draw) });
-            return 1;
+        wm::NOTIFY => {
+            // SAFETY: it starts with an `NMHDR`, and if it is that code it is the whole of it.
+            unsafe {
+                let notice = l as *const Notice;
+                if (*notice).window == app.tree.window.0 && (*notice).code == Notice::SELECTED {
+                    // While it is being filled in, or when it is this program that selects it, it
+                    // is the same one or there is still none.
+                    let page = Page::ALL.get((*notice).row()).copied();
+                    let is_shown = app.content.borrow().is_some();
+                    if let Some(page) = page.filter(|&page| is_shown && page != app.page.get()) {
+                        app.show(page);
+                    }
+                }
+            }
+        }
+        wm::VERTICAL_SCROLL => app.scroll_by_bar(w as u16),
+        wm::WHEEL => {
+            // 120 for each step, and three rows for each of them.
+            let steps = i32::from((w >> 16) as u16 as i16);
+            app.scroll_to(app.scroll.get() - steps * app.scaled(ROW) / 40);
         }
         wm::COLOR_STATIC => {
             const GRAY: u32 = 0x57_5757;
@@ -467,6 +666,7 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
                 app.window.error(&problem);
             }
         }
+        wm::NETWORK_DONE => app.network_done(),
         wm::SHOW_PAGE => {
             if let Some(&page) = Page::ALL.get(w) {
                 app.show(page);

@@ -5,14 +5,20 @@
 #![windows_subsystem = "windows"]
 
 mod about;
+mod address;
+mod cards;
 mod clock;
 mod formats;
 mod manifest;
 mod native;
+mod netsh;
+mod network;
+mod proxy;
 mod region;
 mod registry;
 mod system;
 mod taskbar;
+mod tree;
 mod window;
 mod zones;
 
@@ -21,24 +27,41 @@ use native::Window;
 const TITLE: &str = "Configuración";
 const CLASS: &str = "WindrostSettings";
 
-/// The pages, in the order of the list.
+/// The pages, in the order of the tree.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Page {
     Clock,
     Region,
     Numbers,
     Money,
+    Network,
+    Short,
+    Long,
+    Proxy,
     About,
 }
 
 impl Page {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 9] = [
         Self::Clock,
         Self::Region,
         Self::Numbers,
         Self::Money,
+        Self::Network,
+        Self::Short,
+        Self::Long,
+        Self::Proxy,
         Self::About,
     ];
+
+    /// The one it is inside of.
+    fn parent(self) -> Option<Self> {
+        match self {
+            Self::Numbers | Self::Money => Some(Self::Region),
+            Self::Short | Self::Long | Self::Proxy => Some(Self::Network),
+            Self::Clock | Self::Region | Self::Network | Self::About => None,
+        }
+    }
 
     fn title(self) -> &'static str {
         match self {
@@ -46,6 +69,10 @@ impl Page {
             Self::Region => "Región",
             Self::Numbers => "Números",
             Self::Money => "Moneda",
+            Self::Network => "Red",
+            Self::Short => "IPv4",
+            Self::Long => "IPv6",
+            Self::Proxy => "Proxy",
             Self::About => "Acerca de",
         }
     }
@@ -57,6 +84,9 @@ impl Page {
             Self::Region => '\u{E774}',
             Self::Numbers => '\u{E8EF}',
             Self::Money => '\u{E8C7}',
+            Self::Network => '\u{E839}',
+            Self::Short | Self::Long => '\u{E968}',
+            Self::Proxy => '\u{E774}',
             Self::About => '\u{E946}',
         }
     }
@@ -69,6 +99,14 @@ impl Page {
             "region" | "región" | "regionlanguage" | "regionformatting" => Some(Self::Region),
             "numeros" | "números" => Some(Self::Numbers),
             "moneda" => Some(Self::Money),
+            "red"
+            | "network"
+            | "network-status"
+            | "network-ethernet"
+            | "network-advancedsettings" => Some(Self::Network),
+            "ipv4" => Some(Self::Short),
+            "ipv6" => Some(Self::Long),
+            "proxy" | "network-proxy" => Some(Self::Proxy),
             "acerca" | "about" => Some(Self::About),
             _ => None,
         }
@@ -77,6 +115,10 @@ impl Page {
 
 fn main() {
     let asked = std::env::args().nth(1);
+    if asked.as_deref() == Some(netsh::APPLY) {
+        let orders = std::env::args().nth(2).unwrap_or_default();
+        std::process::exit(if netsh::apply(&orders) { 0 } else { 1 });
+    }
     let page = asked.and_then(|name| Page::parse(&name));
     if let Some(open) = Window::find(CLASS) {
         window::show_in(open, page);
@@ -86,7 +128,7 @@ fn main() {
     if !window::open(page.unwrap_or(Page::Clock)) {
         std::process::exit(1);
     }
-    native::run_messages();
+    native::run_messages(window::show_focused);
 }
 
 #[cfg(test)]
@@ -94,11 +136,21 @@ mod tests {
     use super::Page;
 
     #[test]
+    fn parents_go_first() {
+        for (at, page) in Page::ALL.iter().enumerate() {
+            let parent = page.parent();
+            assert!(parent.is_none_or(|parent| Page::ALL[..at].contains(&parent)));
+        }
+    }
+
+    #[test]
     fn pages_by_name() {
         assert_eq!(Page::parse("acerca"), Some(Page::About));
         assert_eq!(Page::parse("ms-settings:dateandtime"), Some(Page::Clock));
         assert_eq!(Page::parse("MS-Settings:About"), Some(Page::About));
         assert_eq!(Page::parse("Región"), Some(Page::Region));
+        assert_eq!(Page::parse("ms-settings:network-proxy"), Some(Page::Proxy));
+        assert_eq!(Page::parse("red"), Some(Page::Network));
         assert_eq!(Page::parse("ms-settings:"), None);
         assert_eq!(Page::parse("sonido"), None);
     }

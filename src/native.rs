@@ -40,20 +40,6 @@ struct Class {
     name: *const u16,
 }
 
-/// `DRAWITEMSTRUCT`.
-#[repr(C)]
-pub struct Draw {
-    pub kind: u32,
-    pub id: u32,
-    pub item: u32,
-    pub action: u32,
-    pub state: u32,
-    pub window: usize,
-    pub context: usize,
-    pub area: Rect,
-    pub data: usize,
-}
-
 /// `LOGFONTW`.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -97,6 +83,19 @@ struct IconInformation {
     color: usize,
 }
 
+/// `SCROLLINFO`.
+#[repr(C)]
+#[derive(Default)]
+struct Scroll {
+    size: u32,
+    mask: u32,
+    first: i32,
+    last: i32,
+    page: u32,
+    position: i32,
+    dragged: i32,
+}
+
 /// `SYSTEMTIME`.
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -133,7 +132,6 @@ unsafe extern "system" {
     pub fn DefWindowProcW(window: usize, message: u32, w: usize, l: isize) -> isize;
     fn DestroyWindow(window: usize) -> i32;
     fn DispatchMessageW(message: *const Message) -> isize;
-    fn DrawFocusRect(context: usize, area: *const Rect) -> i32;
     fn DrawTextW(context: usize, text: *const u16, size: i32, area: *mut Rect, flags: u32) -> i32;
     fn EmptyClipboard() -> i32;
     fn EnableWindow(window: usize, enabled: i32) -> i32;
@@ -143,7 +141,11 @@ unsafe extern "system" {
     fn GetClientRect(window: usize, area: *mut Rect) -> i32;
     fn GetDlgCtrlID(window: usize) -> i32;
     fn GetDpiForWindow(window: usize) -> u32;
+    fn GetFocus() -> usize;
+    fn GetNextDlgTabItem(window: usize, control: usize, previous: i32) -> usize;
+    fn GetParent(window: usize) -> usize;
     fn GetMessageW(message: *mut Message, window: usize, first: u32, last: u32) -> i32;
+    fn GetScrollInfo(window: usize, bar: i32, target: *mut Scroll) -> i32;
     fn GetSysColor(index: i32) -> u32;
     fn GetSysColorBrush(index: i32) -> usize;
     fn GetWindowRect(window: usize, area: *mut Rect) -> i32;
@@ -173,6 +175,7 @@ unsafe extern "system" {
     fn SetClipboardData(format: u32, data: usize) -> usize;
     fn SetFocus(window: usize) -> usize;
     fn SetForegroundWindow(window: usize) -> i32;
+    fn SetScrollInfo(window: usize, bar: i32, scroll: *const Scroll, redraw: i32) -> i32;
     fn SetTimer(window: usize, id: usize, milliseconds: u32, procedure: usize) -> usize;
     fn SetWindowTextW(window: usize, text: *const u16) -> i32;
     fn ShowWindow(window: usize, how: i32) -> i32;
@@ -236,10 +239,21 @@ unsafe extern "system" {
     ) -> i32;
     fn LoadLibraryExW(name: *const u16, file: usize, flags: u32) -> usize;
     fn GetProcAddress(module: usize, name: *const i8) -> *const c_void;
+    fn CloseHandle(handle: usize) -> i32;
+    fn GetLastError() -> u32;
     fn GlobalAlloc(flags: u32, size: usize) -> usize;
     fn GlobalFree(block: usize) -> usize;
     fn GlobalLock(block: usize) -> *mut u16;
     fn GlobalUnlock(block: usize) -> i32;
+    fn MultiByteToWideChar(
+        page: u32,
+        flags: u32,
+        source: *const u8,
+        source_size: i32,
+        target: *mut u16,
+        target_size: i32,
+    ) -> i32;
+    fn WaitForSingleObject(handle: usize, milliseconds: u32) -> u32;
 }
 
 pub mod wm {
@@ -249,17 +263,21 @@ pub mod wm {
     pub const SETTING_CHANGE: u32 = 0x1A;
     pub const TIME_CHANGE: u32 = 0x1E;
     pub const SIZE_LIMITS: u32 = 0x24;
-    pub const DRAW_ITEM: u32 = 0x2B;
     pub const SET_FONT: u32 = 0x30;
     pub const SET_ICON: u32 = 0x80;
+    pub const NOTIFY: u32 = 0x4E;
     pub const COMMAND: u32 = 0x111;
+    pub const VERTICAL_SCROLL: u32 = 0x115;
     pub const TIMER: u32 = 0x113;
     pub const COLOR_STATIC: u32 = 0x138;
+    pub const WHEEL: u32 = 0x20A;
     pub const DPI_CHANGED: u32 = 0x2E0;
     /// Own: show the page given by its number, or the same one.
     pub const SHOW_PAGE: u32 = 0x8001;
     /// Own: see what has been chosen in the page, and set it.
     pub const CHOSEN: u32 = 0x8002;
+    /// Own: what was being changed in the network has ended.
+    pub const NETWORK_DONE: u32 = 0x8003;
 }
 
 pub mod ws {
@@ -275,7 +293,6 @@ pub mod ws {
 pub mod color {
     pub const WINDOW: i32 = 5;
     pub const WINDOW_TEXT: i32 = 8;
-    pub const HIGHLIGHT: i32 = 13;
     pub const HIGHLIGHT_TEXT: i32 = 14;
     pub const LINE: i32 = 22;
 }
@@ -298,6 +315,134 @@ pub fn find_function(name: &CStr) -> Option<*const c_void> {
     };
     (!address.is_null()).then_some(address)
 }
+
+/// A function of a DLL of the system, which is loaded if it was not there. This way, what only one
+/// page uses does not make the window open later.
+pub fn find_in(library: &str, name: &CStr) -> Option<*const c_void> {
+    const ONLY_OF_THE_SYSTEM: u32 = 0x800;
+    // SAFETY: the names end in a null.
+    let address = unsafe {
+        let module = LoadLibraryExW(wide(library).as_ptr(), 0, ONLY_OF_THE_SYSTEM);
+        GetProcAddress(module, name.as_ptr())
+    };
+    (!address.is_null()).then_some(address)
+}
+
+/// # Safety
+///
+/// It ends in a null, or is a null pointer.
+pub unsafe fn read_wide(text: *const u16) -> String {
+    if text.is_null() {
+        return String::new();
+    }
+    // SAFETY: the caller guarantees it.
+    unsafe {
+        let size = (0..).take_while(|&at| *text.add(at) != 0).count();
+        String::from_utf16_lossy(std::slice::from_raw_parts(text, size))
+    }
+}
+
+/// # Safety
+///
+/// It comes from `GlobalAlloc`, or is zero.
+pub unsafe fn free_global(block: usize) {
+    if block != 0 {
+        // SAFETY: the caller guarantees it.
+        unsafe { GlobalFree(block) };
+    }
+}
+
+/// What a console program writes: in mi-os in UTF-8, and in Windows with its old characters.
+pub fn decode_console(bytes: &[u8]) -> String {
+    const OF_CONSOLES: u32 = 1;
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.into();
+    }
+    // Each byte is one character at most.
+    let mut text = vec![0; bytes.len()];
+    let size = bytes.len() as i32;
+    // SAFETY: the sizes are given.
+    let count = unsafe {
+        MultiByteToWideChar(
+            OF_CONSOLES,
+            0,
+            bytes.as_ptr(),
+            size,
+            text.as_mut_ptr(),
+            size,
+        )
+    };
+    String::from_utf16_lossy(&text[..count.max(0) as usize])
+}
+
+/// `SHELLEXECUTEINFOW`.
+#[repr(C)]
+struct Execute {
+    size: u32,
+    mask: u32,
+    window: usize,
+    action: *const u16,
+    what: *const u16,
+    parameters: *const u16,
+    folder: *const u16,
+    show: i32,
+    others: [usize; 6],
+    process: usize,
+}
+
+const _: () = assert!(size_of::<Execute>() == 112);
+
+/// Opens a program, after Windows asks whether it is allowed, and waits for it to end. It is not a
+/// failure not to allow it.
+pub fn run_as_administrator(program: &std::path::Path, arguments: &str) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    type Run = unsafe extern "system" fn(*mut Execute) -> i32;
+    type Start = unsafe extern "system" fn(usize, u32) -> i32;
+    const WAITABLE: u32 = 0x40;
+    const NOW: u32 = 0x100;
+    const NORMAL: i32 = 1;
+    const NOT_ALLOWED: u32 = 1223;
+    const FOREVER: u32 = u32::MAX;
+    /// `COINIT_APARTMENTTHREADED` without the old DDE.
+    const APARTMENT: u32 = 0x2 | 0x4;
+    let failure = || std::io::Error::last_os_error().to_string();
+    let run = find_in("shell32.dll", c"ShellExecuteExW").ok_or_else(failure)?;
+    let program: Vec<u16> = program.as_os_str().encode_wide().chain([0]).collect();
+    let (action, parameters) = (wide("runas"), wide(arguments));
+    let mut execute = Execute {
+        size: size_of::<Execute>() as u32,
+        mask: WAITABLE | NOW,
+        window: 0,
+        action: action.as_ptr(),
+        what: program.as_ptr(),
+        parameters: parameters.as_ptr(),
+        folder: null(),
+        show: NORMAL,
+        others: [0; 6],
+        process: 0,
+    };
+    // SAFETY: they are the types of those functions, and the texts last for the whole call. What is
+    // started on this thread ends with it.
+    unsafe {
+        if let Some(start) = find_in("ole32.dll", c"CoInitializeEx") {
+            std::mem::transmute::<*const c_void, Start>(start)(0, APARTMENT);
+        }
+        if std::mem::transmute::<*const c_void, Run>(run)(&mut execute) == 0 {
+            return match GetLastError() {
+                NOT_ALLOWED => Ok(()),
+                _ => Err(failure()),
+            };
+        }
+        if execute.process != 0 {
+            WaitForSingleObject(execute.process, FOREVER);
+            CloseHandle(execute.process);
+        }
+    }
+    Ok(())
+}
+
+/// The vertical bar of windows.
+const VERTICAL: i32 = 1;
 
 /// A window or a control.
 #[derive(Clone, Copy, PartialEq)]
@@ -332,10 +477,14 @@ impl Window {
     }
 
     pub fn control(self, class: &str, text: &str, style: u32, id: u16) -> Self {
+        /// The edge of the fields to write in.
+        const SUNKEN: u32 = 0x200;
+        let extended = if class == "EDIT" { SUNKEN } else { 0 };
         let (class, text) = (wide(class), wide(text));
         let (class, text) = (class.as_ptr(), text.as_ptr());
         let style = style | ws::CHILD | ws::VISIBLE;
-        Self(unsafe { CreateWindowExW(0, class, text, style, 0, 0, 0, 0, self.0, id.into(), 0, 0) })
+        let id = id.into();
+        Self(unsafe { CreateWindowExW(extended, class, text, style, 0, 0, 0, 0, self.0, id, 0, 0) })
     }
 
     pub fn find(class: &str) -> Option<Self> {
@@ -421,26 +570,63 @@ impl Window {
         unsafe { SetFocus(self.0) };
     }
 
+    /// If it had the focus, it goes to the control before it: a disabled one would keep the keys.
     pub fn enable(self, enabled: bool) {
+        const BEFORE: i32 = 1;
+        if !enabled && focused() == self {
+            let before = unsafe { GetNextDlgTabItem(GetParent(self.0), self.0, BEFORE) };
+            Self(before).focus();
+            // A button would still look like the one that Enter presses.
+            const KIND: u32 = 0x87;
+            const DEFAULT_BUTTON: isize = 0x10;
+            const SET_STYLE: u32 = 0xF4;
+            if self.send(KIND, 0, 0) & DEFAULT_BUTTON != 0 {
+                self.send(SET_STYLE, 0, 1);
+            }
+        }
         unsafe { EnableWindow(self.0, enabled.into()) };
     }
 
     /// Opens an address or a file with whatever opens it.
     pub fn open(self, what: &str) {
         const NORMAL: i32 = 1;
-        const ONLY_OF_THE_SYSTEM: u32 = 0x800;
         let (action, what) = (wide("open"), wide(what));
+        let Some(address) = find_in("shell32.dll", c"ShellExecuteW") else {
+            return;
+        };
         // SAFETY: the texts end in a null, and it is the type of that function.
         unsafe {
-            let shell = LoadLibraryExW(wide("shell32.dll").as_ptr(), 0, ONLY_OF_THE_SYSTEM);
-            let address = GetProcAddress(shell, c"ShellExecuteW".as_ptr());
-            if address.is_null() {
-                return;
-            }
             let execute = std::mem::transmute::<*const c_void, ShellExecute>(address);
             let (action, what) = (action.as_ptr(), what.as_ptr());
             execute(self.0, action, what, null(), null(), NORMAL);
         }
+    }
+
+    /// The bar says that `height` pixels are seen through a hole of `page`, from `position`. If they
+    /// all fit, there is no bar.
+    pub fn set_scroll(self, height: i32, page: i32, position: i32) {
+        const ALL_BUT_DRAGGED: u32 = 0x7;
+        let scroll = Scroll {
+            size: size_of::<Scroll>() as u32,
+            mask: ALL_BUT_DRAGGED,
+            last: height - 1,
+            page: page.max(0) as u32,
+            position,
+            ..Scroll::default()
+        };
+        unsafe { SetScrollInfo(self.0, VERTICAL, &scroll, 1) };
+    }
+
+    /// Where the bar is being dragged to.
+    pub fn dragged_scroll(self) -> i32 {
+        const DRAGGED: u32 = 0x10;
+        let mut scroll = Scroll {
+            size: size_of::<Scroll>() as u32,
+            mask: DRAGGED,
+            ..Scroll::default()
+        };
+        unsafe { GetScrollInfo(self.0, VERTICAL, &mut scroll) };
+        scroll.dragged
     }
 
     pub fn start_timer(self, milliseconds: u32) {
@@ -480,13 +666,22 @@ impl Window {
 /// In Windows, the manifest is not enough to have the current controls: they also have to be loaded.
 pub fn start_controls() {
     const STANDARD: u32 = 0x4000;
+    const TREES: u32 = 0x2;
     // SAFETY: it is the structure it asks for, with its size first.
-    unsafe { InitCommonControlsEx(&[8, STANDARD]) };
+    unsafe { InitCommonControlsEx(&[8, STANDARD | TREES]) };
 }
 
-/// Handles the messages until the program is closed.
-pub fn run_messages() {
+/// The control that receives the keys.
+pub fn focused() -> Window {
+    // SAFETY: it has no requirements.
+    Window(unsafe { GetFocus() })
+}
+
+/// Handles the messages until the program is closed. `after_key` is called when each key has done
+/// its work.
+pub fn run_messages(after_key: impl Fn()) {
     const ROOT: u32 = 2;
+    const KEY_DOWN: u32 = 0x100;
     let mut message = Message::default();
     // SAFETY: the pointer is valid during the calls.
     unsafe {
@@ -496,6 +691,9 @@ pub fn run_messages() {
             if top == 0 || IsDialogMessageW(top, &message) == 0 {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
+            }
+            if message.message == KEY_DOWN {
+                after_key();
             }
         }
     }
@@ -573,11 +771,6 @@ pub fn fill(context: usize, area: Rect, color: u32) {
         FillRect(context, &area, brush);
         DeleteObject(brush);
     }
-}
-
-pub fn draw_focus(context: usize, area: Rect) {
-    // SAFETY: the pointer is valid during the call.
-    unsafe { DrawFocusRect(context, &area) };
 }
 
 /// The color of what is written from now on, without background.

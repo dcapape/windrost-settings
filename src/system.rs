@@ -3,6 +3,7 @@
 use crate::native::{find_function, until_null, wide};
 use std::arch::x86_64::__cpuid;
 use std::ffi::{CStr, c_void};
+use std::path::PathBuf;
 use std::ptr::null_mut;
 
 /// `RTL_OSVERSIONINFOW`.
@@ -122,14 +123,20 @@ pub fn memory() -> Option<(u64, u64)> {
     (done != 0).then_some((memory.total, memory.free))
 }
 
+/// The one of Windows, such as `C:\\Windows`.
+pub fn folder() -> PathBuf {
+    let mut folder = [0; 260];
+    // SAFETY: the room of the text is given.
+    unsafe { GetWindowsDirectoryW(folder.as_mut_ptr(), folder.len() as u32) };
+    until_null(&folder).into()
+}
+
 /// The disk the system is on, such as `C:`, its size and what is free.
 pub fn disk() -> Option<(String, u64, u64)> {
-    let mut folder = [0; 260];
     let (mut total, mut free) = (0, 0);
-    // SAFETY: the room of the text is given, and the root ends in a null.
+    let letter: String = folder().to_string_lossy().chars().take(2).collect();
+    // SAFETY: the root ends in a null.
     unsafe {
-        GetWindowsDirectoryW(folder.as_mut_ptr(), folder.len() as u32);
-        let letter: String = until_null(&folder).chars().take(2).collect();
         let root = wide(&format!("{letter}\\"));
         let done = GetDiskFreeSpaceExW(root.as_ptr(), null_mut(), &mut total, &mut free);
         (done != 0).then_some((letter, total, free))
