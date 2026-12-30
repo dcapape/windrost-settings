@@ -6,10 +6,13 @@
 
 mod about;
 mod address;
+mod bar;
 mod cards;
 mod clock;
 mod display;
 mod formats;
+mod keyboard;
+mod languages;
 mod manifest;
 mod native;
 mod netsh;
@@ -22,6 +25,7 @@ mod sound;
 mod system;
 mod taskbar;
 mod tree;
+mod typing;
 mod volume;
 mod window;
 mod zones;
@@ -46,17 +50,23 @@ pub enum Page {
     Display,
     Night,
     Tint,
+    Taskbar,
     Sound,
     Programs,
+    Keyboard,
+    Layouts,
+    Aids,
+    Languages,
     About,
 }
 
 impl Page {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 19] = [
         Self::Clock,
         Self::Region,
         Self::Numbers,
         Self::Money,
+        Self::Languages,
         Self::Network,
         Self::Short,
         Self::Long,
@@ -64,10 +74,19 @@ impl Page {
         Self::Display,
         Self::Night,
         Self::Tint,
+        Self::Taskbar,
         Self::Sound,
         Self::Programs,
+        Self::Keyboard,
+        Self::Layouts,
+        Self::Aids,
         Self::About,
     ];
+
+    /// The row of the tree that has to be open to see it: its parent or itself.
+    pub fn branch(self) -> Self {
+        self.parent().unwrap_or(self)
+    }
 
     /// The one it is inside of.
     fn parent(self) -> Option<Self> {
@@ -76,11 +95,15 @@ impl Page {
             Self::Short | Self::Long | Self::Proxy => Some(Self::Network),
             Self::Night | Self::Tint => Some(Self::Display),
             Self::Programs => Some(Self::Sound),
+            Self::Layouts | Self::Aids => Some(Self::Keyboard),
             Self::Clock
             | Self::Region
             | Self::Network
             | Self::Display
+            | Self::Taskbar
             | Self::Sound
+            | Self::Keyboard
+            | Self::Languages
             | Self::About => None,
         }
     }
@@ -117,8 +140,13 @@ impl Page {
             Self::Display => "Pantalla",
             Self::Night => "Luz nocturna",
             Self::Tint => "Tono",
+            Self::Taskbar => "Barra de tareas",
             Self::Sound => "Sonido",
             Self::Programs => "Programas",
+            Self::Keyboard => "Teclado",
+            Self::Layouts => "Distribuciones",
+            Self::Aids => "Accesibilidad",
+            Self::Languages => "Idioma",
             Self::About => "Acerca de",
         }
     }
@@ -136,8 +164,13 @@ impl Page {
             Self::Display => '\u{E7F4}',
             Self::Night => '\u{E708}',
             Self::Tint => '\u{E790}',
+            Self::Taskbar => '\u{E90E}',
             Self::Sound => '\u{E767}',
             Self::Programs => '\u{E9E9}',
+            Self::Keyboard => '\u{E765}',
+            Self::Layouts => '\u{E92E}',
+            Self::Aids => '\u{E776}',
+            Self::Languages => '\u{F2B7}',
             Self::About => '\u{E946}',
         }
     }
@@ -147,7 +180,7 @@ impl Page {
         let name = name.trim().to_lowercase();
         match name.strip_prefix("ms-settings:").unwrap_or(&name) {
             "hora" | "dateandtime" => Some(Self::Clock),
-            "region" | "región" | "regionlanguage" | "regionformatting" => Some(Self::Region),
+            "region" | "región" | "regionformatting" => Some(Self::Region),
             "numeros" | "números" => Some(Self::Numbers),
             "moneda" => Some(Self::Money),
             "red"
@@ -165,12 +198,17 @@ impl Page {
             | "easeofaccess-display" => Some(Self::Display),
             "luz" | "nightlight" => Some(Self::Night),
             "tono" | "easeofaccess-colorfilter" => Some(Self::Tint),
+            "barra" | "taskbar" => Some(Self::Taskbar),
             "sonido"
             | "sound"
             | "sound-devices"
             | "sound-defaultoutputproperties"
             | "sound-defaultinputproperties" => Some(Self::Sound),
             "programas" | "apps-volume" => Some(Self::Programs),
+            "teclado" | "keyboard" | "typing" | "devicestyping" => Some(Self::Keyboard),
+            "idioma" | "idiomas" | "language" | "regionlanguage" => Some(Self::Languages),
+            "distribuciones" | "keyboard-advanced" => Some(Self::Layouts),
+            "accesibilidad" | "easeofaccess-keyboard" => Some(Self::Aids),
             "acerca" | "about" => Some(Self::About),
             _ => None,
         }
@@ -220,6 +258,8 @@ mod tests {
         assert_eq!(Page::parse("ms-settings:sound"), Some(Page::Sound));
         assert_eq!(Page::parse("pantalla"), Some(Page::Display));
         assert_eq!(Page::parse("ms-settings:nightlight"), Some(Page::Night));
+        assert_eq!(Page::parse("teclado"), Some(Page::Keyboard));
+        assert_eq!(Page::parse("ms-settings:taskbar"), Some(Page::Taskbar));
         assert_eq!(Page::parse("impresoras"), None);
     }
 }

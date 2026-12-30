@@ -74,6 +74,16 @@ const _: () = {
 impl Notice {
     /// `TVN_SELCHANGEDW`.
     pub const SELECTED: i32 = -451;
+    /// `TVN_ITEMEXPANDEDW`: with its mark or with the keys.
+    pub const EXPANDED: i32 = -455;
+    /// `NM_DBLCLK`.
+    pub const DOUBLE_CLICK: i32 = -3;
+
+    /// Whether what has been expanded is open now.
+    pub fn is_open(&self) -> bool {
+        const OPEN: u32 = 2;
+        self.action & 3 == OPEN
+    }
 
     /// The number that row was added with.
     pub fn row(&self) -> usize {
@@ -98,6 +108,8 @@ pub struct Tree {
     rows: RefCell<Vec<usize>>,
     icons: RefCell<Vec<char>>,
     images: Cell<usize>,
+    /// The row that was opened the last time, or none yet.
+    open: Cell<Option<usize>>,
 }
 
 impl Tree {
@@ -120,16 +132,15 @@ impl Tree {
             rows: RefCell::default(),
             icons: RefCell::default(),
             images: Cell::new(0),
+            open: Cell::new(None),
         }
     }
 
-    /// Adds a row, at the end or inside another one, which is left open.
+    /// Adds a row, at the end or inside another one, which stays closed.
     pub fn add(&self, parent: Option<usize>, text: &str, icon: char) {
         const TEXT_IMAGES_AND_DATA: u32 = 0x1 | 0x2 | 0x4 | 0x20;
         const LAST: usize = -0xFFFE_isize as usize;
         const INSERT: u32 = 0x1132;
-        const EXPAND: u32 = 0x1102;
-        const OPEN: usize = 2;
         let mut rows = self.rows.borrow_mut();
         let row = rows.len();
         let text = wide(text);
@@ -149,8 +160,26 @@ impl Tree {
         let added = self.window.send(INSERT, 0, (&raw const new) as isize);
         rows.push(added as usize);
         self.icons.borrow_mut().push(icon);
-        if parent != 0 {
-            self.window.send(EXPAND, OPEN, parent as isize);
+    }
+
+    /// Opens a row and closes the others. If it was the last one that was opened, it stays as the
+    /// user has left it.
+    pub fn open_only(&self, row: usize) {
+        const EXPAND: u32 = 0x1102;
+        const CLOSE: usize = 1;
+        const OPEN: usize = 2;
+        if self.open.replace(Some(row)) == Some(row) {
+            return;
+        }
+        // Not borrowed while it is sent: the notices of the tree come back here.
+        let rows = self.rows.borrow().clone();
+        for (at, &item) in rows.iter().enumerate() {
+            if at != row {
+                self.window.send(EXPAND, CLOSE, item as isize);
+            }
+        }
+        if let Some(&item) = rows.get(row) {
+            self.window.send(EXPAND, OPEN, item as isize);
         }
     }
 

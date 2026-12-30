@@ -1,5 +1,5 @@
-//! The few settings that no function gives: those of the clock of the taskbar and of the network
-//! time. They are where Windows keeps them, but this only looks at them and changes them in mi-os.
+//! The few settings that no function gives: those of the taskbar and of the network time. This only
+//! looks at them and changes them in mi-os.
 
 use crate::native::{until_null, wide};
 use std::ffi::c_void;

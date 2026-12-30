@@ -3,7 +3,8 @@
 use crate::native::*;
 use crate::tree::{Header, Notice, Tree};
 use crate::{
-    CLASS, Page, TITLE, about, address, cards, clock, formats, netsh, proxy, region, screen, volume,
+    CLASS, Page, TITLE, about, address, bar, cards, clock, formats, languages, netsh, proxy,
+    region, screen, typing, volume,
 };
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -70,6 +71,11 @@ pub enum Content {
     Tint(screen::Tint),
     Sound(volume::Page),
     Programs(volume::Programs),
+    Keyboard(typing::Page),
+    Layouts(typing::Layouts),
+    Aids(typing::Aids),
+    Taskbar(bar::Page),
+    Languages(languages::Page),
     About(about::About),
 }
 
@@ -113,6 +119,7 @@ pub struct Builder<'a> {
     fonts: &'a Fonts,
     placed: Vec<Placed>,
     y: i32,
+    is_after_heading: bool,
 }
 
 impl Builder<'_> {
@@ -140,6 +147,7 @@ impl Builder<'_> {
     }
 
     fn label(&mut self, name: &str) {
+        self.is_after_heading = false;
         let what = ("STATIC", name, TEXT_STYLE, id::LABEL);
         self.add(what, (0, self.y), (Some(LABEL_WIDTH), ROW));
     }
@@ -151,6 +159,15 @@ impl Builder<'_> {
         let control = self.add(what, (VALUE, self.y), (None, ROW));
         self.y += ROW;
         control
+    }
+
+    /// The same with a button next to it.
+    pub fn row_with_button(&mut self, name: &str, value: &str, text: &str, id: u16) -> Window {
+        self.label(name);
+        let what = ("STATIC", value, TEXT_STYLE, id::TEXT);
+        self.add(what, (VALUE, self.y), (Some(FIELD_WIDTH), ROW));
+        self.y += ROW;
+        self.button_beside(text, id)
     }
 
     /// A name and a drop-down list.
@@ -237,7 +254,8 @@ impl Builder<'_> {
         const BEFORE: i32 = 16;
         let what = ("STATIC", text, TEXT_STYLE, id::TEXT);
         self.add(what, (0, self.y + BEFORE), (None, ROW));
-        self.y += BEFORE + ROW - BUTTON_GAP;
+        self.y += BEFORE + ROW;
+        self.is_after_heading = true;
     }
 
     fn button_at(&mut self, text: &str, id: u16, at: (i32, i32)) -> (Window, i32) {
@@ -256,7 +274,9 @@ impl Builder<'_> {
 
     /// One next to another.
     pub fn buttons(&mut self, all: &[(&str, u16)]) -> Vec<Window> {
-        let y = self.y + BUTTON_GAP;
+        // Under a heading there is already room.
+        let is_close = core::mem::take(&mut self.is_after_heading);
+        let y = self.y + if is_close { 0 } else { BUTTON_GAP };
         let mut x = 0;
         let mut added = Vec::new();
         for &(text, id) in all {
@@ -326,6 +346,7 @@ impl App {
         self.tree.select(page.row());
         self.title.set_text(page.title());
         self.content.take();
+        self.tree.open_only(page.branch().row());
         self.is_sliding.set(false);
         for placed in self.placed.take() {
             placed.control.destroy();
@@ -337,6 +358,7 @@ impl App {
             fonts: &fonts,
             placed: Vec::new(),
             y: 0,
+            is_after_heading: false,
         };
         let content = match page {
             Page::Clock => Content::Clock(clock::Clock::build(&mut builder)),
@@ -350,8 +372,13 @@ impl App {
             Page::Display => Content::Display(screen::Page::build(&mut builder)),
             Page::Night => Content::Night(screen::Night::build(&mut builder)),
             Page::Tint => Content::Tint(screen::Tint::build(&mut builder)),
+            Page::Taskbar => Content::Taskbar(bar::Page::build(&mut builder)),
             Page::Sound => Content::Sound(volume::Page::build(&mut builder)),
             Page::Programs => Content::Programs(volume::Programs::build(&mut builder)),
+            Page::Keyboard => Content::Keyboard(typing::Page::build(&mut builder)),
+            Page::Layouts => Content::Layouts(typing::Layouts::build(&mut builder)),
+            Page::Aids => Content::Aids(typing::Aids::build(&mut builder)),
+            Page::Languages => Content::Languages(languages::Page::build(&mut builder)),
             Page::About => Content::About(about::About::build(&mut builder)),
         };
         self.height.set(TOP + builder.y + MARGIN);
@@ -528,6 +555,17 @@ impl App {
                 page.command(id, notice);
                 false
             }
+            Some(Content::Keyboard(page)) => {
+                page.command(self.window, id, notice);
+                false
+            }
+            Some(Content::Layouts(page)) => page.command(self.window, id, notice),
+            Some(Content::Taskbar(page)) => page.command(self.window, id, notice),
+            Some(Content::Languages(page)) => page.command(self.window, id, notice),
+            Some(Content::Aids(page)) => {
+                page.command(id, notice);
+                false
+            }
             Some(Content::About(about)) => {
                 about.command(self.window, id);
                 false
@@ -561,6 +599,11 @@ impl App {
             Some(Content::Programs(page)) if !self.is_sliding.get() => {
                 is_outdated = page.refresh();
             }
+            // And the keyboard, by the taskbar and by the keys that change it.
+            Some(Content::Keyboard(page)) if !self.is_sliding.get() => page.refresh(),
+            Some(Content::Layouts(page)) => is_outdated = page.refresh(),
+            Some(Content::Languages(page)) => is_outdated = page.refresh(),
+            Some(Content::Aids(page)) if !self.is_sliding.get() => page.refresh(),
             _ => {}
         }
         drop(content);
@@ -583,6 +626,8 @@ impl App {
             Some(Content::Tint(page)) => page.slide(),
             Some(Content::Sound(page)) => page.slide(slider),
             Some(Content::Programs(page)) => page.slide(slider),
+            Some(Content::Keyboard(page)) => page.slide(),
+            Some(Content::Aids(page)) => page.slide(slider),
             _ => {}
         }
     }
@@ -619,7 +664,8 @@ impl App {
             Some(Content::Region(region)) => region.refresh(),
             Some(Content::Formats(formats)) => formats.refresh(),
             Some(Content::Proxy(page)) => page.refresh(),
-            // The network, the screen and the sound are looked at every second.
+            Some(Content::Taskbar(page)) => page.refresh(),
+            // The network, the screen, the sound and the keyboard are looked at every second.
             Some(
                 Content::Network(_)
                 | Content::Address(_)
@@ -628,6 +674,10 @@ impl App {
                 | Content::Tint(_)
                 | Content::Sound(_)
                 | Content::Programs(_)
+                | Content::Keyboard(_)
+                | Content::Layouts(_)
+                | Content::Aids(_)
+                | Content::Languages(_)
                 | Content::About(_),
             )
             | None => {}
@@ -652,6 +702,9 @@ impl App {
                 page.apply();
                 Ok(())
             }
+            Some(Content::Layouts(page)) => page.apply(),
+            Some(Content::Taskbar(page)) => page.apply(),
+            Some(Content::Languages(page)) => page.apply(),
             // The others do it when their button is pressed.
             _ => Ok(()),
         }
@@ -749,7 +802,24 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
             unsafe {
                 let notice = l as *const Notice;
                 let header = l as *const Header;
-                if (*header).window == app.tree.window.0 && (*header).code == Notice::SELECTED {
+                if (*header).window != app.tree.window.0 {
+                    return default();
+                }
+                if (*header).code == Notice::DOUBLE_CLICK {
+                    // The first click may have moved the rows: the second one is not for the one
+                    // that is there now.
+                    return 1;
+                }
+                // Whoever opens another branch goes to its page, which closes the rest. Later,
+                // because the tree is not done with it yet.
+                if (*header).code == Notice::EXPANDED && (*notice).is_open() {
+                    let row = (*notice).row();
+                    let is_shown = app.content.borrow().is_some();
+                    if is_shown && row != app.page.get().branch().row() {
+                        app.window.post(wm::SHOW_PAGE, row, 0);
+                    }
+                }
+                if (*header).code == Notice::SELECTED {
                     // While it is being filled in, or when it is this program that selects it, it
                     // is the same one or there is still none.
                     let page = Page::shown().get((*notice).row()).copied();
@@ -794,8 +864,9 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
             if let Err(problem) = result {
                 app.window.error(&problem);
             }
-            // A mode that has just been set changes the whole page.
-            if app.page.get() == Page::Display {
+            // A mode, a layout or a language that has just been set changes the whole page.
+            let page = app.page.get();
+            if matches!(page, Page::Display | Page::Layouts | Page::Languages) {
                 app.tick();
             }
         }

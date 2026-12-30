@@ -40,7 +40,7 @@ const SHOWN_NAME: u32 = 0x02;
 const NAME: u32 = 0x5C;
 
 /// A name for Windows and another for people.
-type Named = (String, String);
+pub type Named = (String, String);
 
 unsafe extern "system" fn note(name: *const u16, list: *mut c_void) -> i32 {
     // SAFETY: it is the list of whoever asks, and Windows gives a text that ends in a null.
@@ -97,7 +97,7 @@ fn country() -> String {
     until_null(&name)
 }
 
-fn languages() -> Vec<Named> {
+pub fn languages() -> Vec<Named> {
     const FROM_WINDOWS: u32 = 1;
     let mut names: Vec<String> = Vec::new();
     // SAFETY: the list lasts for the whole call.

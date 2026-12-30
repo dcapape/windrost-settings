@@ -1,7 +1,8 @@
 # Windrost Settings
 
-The settings of the system in one plain window: a tree with a few pages, and nothing else to load. It is a native Win32 program written in Rust, with no dependencies, in a single file of about
-half a megabyte.
+The settings of the system in one plain window: a tree with a few pages, where only the branch in use
+is open, and nothing else to load. It is a native Win32 program written in Rust, with no
+dependencies, in a single file of less than a megabyte.
 
 It works on Windows 10 (1709 or later) and 11, and it is the settings window of mi-os, an operating
 system that runs Windows programs. Its interface is in Spanish.
@@ -21,8 +22,13 @@ system that runs Windows programs. Its interface is in Spanish.
 | Pantalla | Resolution, orientation and refresh rate of each screen, which go back by themselves unless they are confirmed, and the brightness | `pantalla` |
 | Pantalla → Luz nocturna | Only in mi-os: how warm it is, and its hours | `luz` |
 | Pantalla → Tono | Only in mi-os: a tint for the whole screen | `tono` |
+| Barra de tareas | In mi-os: its position, alignment and size, the search, how windows are grouped, whether it hides and which icons it shows. In Windows, a button that opens its page | `barra` |
 | Sonido | Volume, balance and mute of the speakers, their format, the other devices and a test sound; the microphone too, if there is one. In mi-os, also mono sound | `sonido` |
 | Sonido → Programas | The volume of the system and of each program that is using the sound, and a button that puts all of them back | `programas` |
+| Idioma | The languages in which programs show their texts, in order | `idioma` |
+| Teclado | Layout in use, how long a key takes to repeat and how fast it does, with a field to try it | `teclado` |
+| Teclado → Distribuciones | The layouts to type with: adding, removing and choosing the first one | `distribuciones` |
+| Teclado → Accesibilidad | Sticky keys, filter keys and a sound for the lock keys | `accesibilidad` |
 | Acerca de | System, processor, memory and disk, which can be copied as text | `acerca` |
 
 `windrost-settings región` opens that page. The names Windows gives them, such as
@@ -41,6 +47,8 @@ proxy belongs to the user and is changed with `wininet.dll`.
 
 - The language of the formats can only be chosen in mi-os: Windows does not let programs change it.
   There, the page shows it and has a button that opens the page of Windows.
+- The other options of the taskbar can only be changed in mi-os too, where they are those of its taskbar,
+  [RustShell](https://github.com/dcapape/RustShell/tree/mi-os). In Windows, a button opens its page.
 - The clock of the taskbar and Internet time can only be changed in mi-os: Windows has no functions for
   them. There, a button opens the page of Windows. In mi-os they are in the same registry values as in
   Windows, and `w32tm.exe` sets the time.
@@ -53,13 +61,16 @@ proxy belongs to the user and is changed with `wininet.dll`.
 - The brightness is that of the panel of a laptop. That of other screens is not included.
 - The device that is used by default can only be changed in Windows, where a button opens the page that
   does it: there is no public function for it.
-- The languages of the system, keyboard, voice, other calendars and native digits are not included.
+- The languages of the programs can only be changed in mi-os. In Windows the page shows them, and has a button
+  that opens the page of Windows, which is also the one that downloads new languages.
+- In Windows, adding a layout may also add its language to those of the user: Windows decides it.
+- Input methods, voice, other calendars and native digits are not included.
 
 ## State
 
 The tests that change settings are run in mi-os, in a virtual machine. On Windows it has only been
 checked that all the functions it uses exist: **changing the region, number and money formats, the
-network, the proxy, the screen and the sound has not been tested there yet**.
+network, the proxy, the screen, the sound and the keyboard has not been tested there yet**.
 
 ## Build
 
