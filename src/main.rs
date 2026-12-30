@@ -16,9 +16,11 @@ mod network;
 mod proxy;
 mod region;
 mod registry;
+mod sound;
 mod system;
 mod taskbar;
 mod tree;
+mod volume;
 mod window;
 mod zones;
 
@@ -38,11 +40,13 @@ pub enum Page {
     Short,
     Long,
     Proxy,
+    Sound,
+    Programs,
     About,
 }
 
 impl Page {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 11] = [
         Self::Clock,
         Self::Region,
         Self::Numbers,
@@ -51,6 +55,8 @@ impl Page {
         Self::Short,
         Self::Long,
         Self::Proxy,
+        Self::Sound,
+        Self::Programs,
         Self::About,
     ];
 
@@ -59,7 +65,8 @@ impl Page {
         match self {
             Self::Numbers | Self::Money => Some(Self::Region),
             Self::Short | Self::Long | Self::Proxy => Some(Self::Network),
-            Self::Clock | Self::Region | Self::Network | Self::About => None,
+            Self::Programs => Some(Self::Sound),
+            Self::Clock | Self::Region | Self::Network | Self::Sound | Self::About => None,
         }
     }
 
@@ -73,6 +80,8 @@ impl Page {
             Self::Short => "IPv4",
             Self::Long => "IPv6",
             Self::Proxy => "Proxy",
+            Self::Sound => "Sonido",
+            Self::Programs => "Programas",
             Self::About => "Acerca de",
         }
     }
@@ -87,6 +96,8 @@ impl Page {
             Self::Network => '\u{E839}',
             Self::Short | Self::Long => '\u{E968}',
             Self::Proxy => '\u{E774}',
+            Self::Sound => '\u{E767}',
+            Self::Programs => '\u{E9E9}',
             Self::About => '\u{E946}',
         }
     }
@@ -107,6 +118,12 @@ impl Page {
             "ipv4" => Some(Self::Short),
             "ipv6" => Some(Self::Long),
             "proxy" | "network-proxy" => Some(Self::Proxy),
+            "sonido"
+            | "sound"
+            | "sound-devices"
+            | "sound-defaultoutputproperties"
+            | "sound-defaultinputproperties" => Some(Self::Sound),
+            "programas" | "apps-volume" => Some(Self::Programs),
             "acerca" | "about" => Some(Self::About),
             _ => None,
         }
@@ -152,6 +169,8 @@ mod tests {
         assert_eq!(Page::parse("ms-settings:network-proxy"), Some(Page::Proxy));
         assert_eq!(Page::parse("red"), Some(Page::Network));
         assert_eq!(Page::parse("ms-settings:"), None);
-        assert_eq!(Page::parse("sonido"), None);
+        assert_eq!(Page::parse("sonido"), Some(Page::Sound));
+        assert_eq!(Page::parse("ms-settings:sound"), Some(Page::Sound));
+        assert_eq!(Page::parse("pantalla"), None);
     }
 }

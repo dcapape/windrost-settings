@@ -267,6 +267,7 @@ pub mod wm {
     pub const SET_ICON: u32 = 0x80;
     pub const NOTIFY: u32 = 0x4E;
     pub const COMMAND: u32 = 0x111;
+    pub const SLIDE: u32 = 0x114;
     pub const VERTICAL_SCROLL: u32 = 0x115;
     pub const TIMER: u32 = 0x113;
     pub const COLOR_STATIC: u32 = 0x138;
@@ -667,8 +668,9 @@ impl Window {
 pub fn start_controls() {
     const STANDARD: u32 = 0x4000;
     const TREES: u32 = 0x2;
+    const SLIDERS: u32 = 0x4;
     // SAFETY: it is the structure it asks for, with its size first.
-    unsafe { InitCommonControlsEx(&[8, STANDARD | TREES]) };
+    unsafe { InitCommonControlsEx(&[8, STANDARD | TREES | SLIDERS]) };
 }
 
 /// The control that receives the keys.

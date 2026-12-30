@@ -2,7 +2,9 @@
 
 use crate::native::*;
 use crate::tree::{Header, Notice, Tree};
-use crate::{CLASS, Page, TITLE, about, address, cards, clock, formats, netsh, proxy, region};
+use crate::{
+    CLASS, Page, TITLE, about, address, cards, clock, formats, netsh, proxy, region, volume,
+};
 use std::cell::{Cell, OnceCell, RefCell};
 
 /// The measures are for a screen at 100 %, and are multiplied by the scale of the one it is on.
@@ -28,6 +30,7 @@ mod id {
     /// The names of what is shown, which are written in gray.
     pub const LABEL: u16 = 101;
     pub const TEXT: u16 = 102;
+    pub const SLIDER: u16 = 103;
 }
 
 /// The messages and notices of drop-down lists, and those of check boxes.
@@ -62,6 +65,8 @@ pub enum Content {
     Network(cards::Page),
     Address(address::Page),
     Proxy(proxy::Page),
+    Sound(volume::Page),
+    Programs(volume::Programs),
     About(about::About),
 }
 
@@ -74,6 +79,28 @@ struct Placed {
     height: i32,
     /// It is as tall as the lines it has, and moves what is below.
     is_lines: bool,
+}
+
+/// A control that slides along a line, and what it is worth written next to it.
+pub struct Slider {
+    pub control: Window,
+    text: Window,
+}
+
+impl Slider {
+    pub fn position(&self) -> i32 {
+        const POSITION: u32 = 0x400;
+        self.control.send(POSITION, 0, 0) as i32
+    }
+
+    pub fn show(&self, position: i32, text: &str) {
+        const SET_POSITION: u32 = 0x405;
+        // While it is being dragged, it is already there.
+        if self.position() != position {
+            self.control.send(SET_POSITION, 1, position as isize);
+        }
+        self.text.set_text(text);
+    }
 }
 
 /// Puts the controls of a page one below another.
@@ -166,6 +193,27 @@ impl Builder<'_> {
         control
     }
 
+    /// A name and a control that slides between those two ends.
+    pub fn slider(&mut self, name: &str, (first, last): (i32, i32)) -> Slider {
+        const NO_TICKS: u32 = 0x10;
+        const SET_FIRST: u32 = 0x407;
+        const SET_LAST: u32 = 0x408;
+        const SET_PAGE: u32 = 0x415;
+        /// Of what is written next to it.
+        const TEXT_WIDTH: i32 = 100;
+        self.label(name);
+        let what = ("msctls_trackbar32", "", NO_TICKS | ws::TAB_STOP, id::SLIDER);
+        let control = self.add(what, (VALUE - 8, self.y + 6), (Some(FIELD_WIDTH), 26));
+        control.send(SET_FIRST, 0, first as isize);
+        control.send(SET_LAST, 0, last as isize);
+        control.send(SET_PAGE, 0, 10);
+        let what = ("STATIC", "", TEXT_STYLE, id::TEXT);
+        let at = (VALUE + FIELD_WIDTH + 4, self.y);
+        let text = self.add(what, at, (Some(TEXT_WIDTH), ROW));
+        self.y += ROW;
+        Slider { control, text }
+    }
+
     /// An explanation, in gray, below what has just been added.
     pub fn note(&mut self, text: &str) {
         self.add(
@@ -238,6 +286,8 @@ struct App {
     page: Cell<Page>,
     content: RefCell<Option<Content>>,
     waiting: Cell<Waiting>,
+    /// A slider is being dragged: the page cannot be changed under it.
+    is_sliding: Cell<bool>,
     placed: RefCell<Vec<Placed>>,
     /// How much the page takes up, and how much of it has been left above.
     height: Cell<i32>,
@@ -269,6 +319,7 @@ impl App {
         self.tree.select(index.unwrap_or_default());
         self.title.set_text(page.title());
         self.content.take();
+        self.is_sliding.set(false);
         for placed in self.placed.take() {
             placed.control.destroy();
         }
@@ -288,6 +339,8 @@ impl App {
             Page::Short => Content::Address(address::Page::build(&mut builder, false)),
             Page::Long => Content::Address(address::Page::build(&mut builder, true)),
             Page::Proxy => Content::Proxy(proxy::Page::build(&mut builder)),
+            Page::Sound => Content::Sound(volume::Page::build(&mut builder)),
+            Page::Programs => Content::Programs(volume::Programs::build(&mut builder)),
             Page::About => Content::About(about::About::build(&mut builder)),
         };
         self.height.set(TOP + builder.y + MARGIN);
@@ -453,6 +506,14 @@ impl App {
                 page.command(self.window, id, notice);
                 false
             }
+            Some(Content::Sound(page)) => {
+                page.command(self.window, id, notice);
+                false
+            }
+            Some(Content::Programs(page)) => {
+                page.command(id, notice);
+                false
+            }
             Some(Content::About(about)) => {
                 about.command(self.window, id);
                 false
@@ -467,6 +528,7 @@ impl App {
 
     /// Another second has passed.
     fn tick(&self) {
+        let mut is_outdated = false;
         let Ok(content) = self.content.try_borrow() else {
             return;
         };
@@ -475,9 +537,32 @@ impl App {
             // Windows has many ways of saying that the network has changed. Looking is enough.
             Some(Content::Network(page)) => page.refresh(),
             Some(Content::Address(page)) => page.refresh(),
+            // The volume is also changed by the taskbar, the keys and other programs.
+            Some(Content::Sound(page)) if !self.is_sliding.get() => is_outdated = page.refresh(),
+            Some(Content::Programs(page)) if !self.is_sliding.get() => {
+                is_outdated = page.refresh();
+            }
             _ => {}
         }
+        drop(content);
+        if is_outdated {
+            self.show(self.page.get());
+        }
         self.adapt();
+    }
+
+    /// A slider has moved, or has just been released.
+    fn slide(&self, how: u16, slider: Window) {
+        const DRAGGING: u16 = 5;
+        self.is_sliding.set(how == DRAGGING);
+        let Ok(content) = self.content.try_borrow() else {
+            return;
+        };
+        match &*content {
+            Some(Content::Sound(page)) => page.slide(slider),
+            Some(Content::Programs(page)) => page.slide(slider),
+            _ => {}
+        }
     }
 
     /// What was being changed in the network has ended.
@@ -512,8 +597,15 @@ impl App {
             Some(Content::Region(region)) => region.refresh(),
             Some(Content::Formats(formats)) => formats.refresh(),
             Some(Content::Proxy(page)) => page.refresh(),
-            // The network is looked at every second.
-            Some(Content::Network(_) | Content::Address(_) | Content::About(_)) | None => {}
+            // The network and the sound are looked at every second.
+            Some(
+                Content::Network(_)
+                | Content::Address(_)
+                | Content::Sound(_)
+                | Content::Programs(_)
+                | Content::About(_),
+            )
+            | None => {}
         }
     }
 
@@ -570,6 +662,7 @@ pub fn open(page: Page) -> bool {
         page: Cell::new(page),
         content: RefCell::new(None),
         waiting: Cell::new(Waiting::Nothing),
+        is_sliding: Cell::new(false),
         placed: RefCell::default(),
         height: Cell::new(0),
         more_lines: RefCell::default(),
@@ -633,6 +726,7 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
                 }
             }
         }
+        wm::SLIDE => app.slide(w as u16, Window(l as usize)),
         wm::VERTICAL_SCROLL => app.scroll_by_bar(w as u16),
         wm::WHEEL => {
             // 120 for each step, and three rows for each of them.
