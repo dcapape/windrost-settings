@@ -3,7 +3,7 @@
 use crate::native::*;
 use crate::tree::{Header, Notice, Tree};
 use crate::{
-    CLASS, Page, TITLE, about, address, cards, clock, formats, netsh, proxy, region, volume,
+    CLASS, Page, TITLE, about, address, cards, clock, formats, netsh, proxy, region, screen, volume,
 };
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -65,6 +65,9 @@ pub enum Content {
     Network(cards::Page),
     Address(address::Page),
     Proxy(proxy::Page),
+    Display(screen::Page),
+    Night(screen::Night),
+    Tint(screen::Tint),
     Sound(volume::Page),
     Programs(volume::Programs),
     About(about::About),
@@ -106,12 +109,17 @@ impl Slider {
 /// Puts the controls of a page one below another.
 pub struct Builder<'a> {
     window: Window,
+    dpi: u32,
     fonts: &'a Fonts,
     placed: Vec<Placed>,
     y: i32,
 }
 
 impl Builder<'_> {
+    pub fn dpi(&self) -> u32 {
+        self.dpi
+    }
+
     fn add(
         &mut self,
         (class, text, style, id): (&str, &str, u32, u16),
@@ -315,8 +323,7 @@ impl App {
         // The focus cannot stay on something that is going to disappear.
         self.tree.window.focus();
         self.page.set(page);
-        let index = Page::ALL.iter().position(|&other| other == page);
-        self.tree.select(index.unwrap_or_default());
+        self.tree.select(page.row());
         self.title.set_text(page.title());
         self.content.take();
         self.is_sliding.set(false);
@@ -326,6 +333,7 @@ impl App {
         let fonts = self.fonts.borrow();
         let mut builder = Builder {
             window: self.window,
+            dpi: self.dpi.get(),
             fonts: &fonts,
             placed: Vec::new(),
             y: 0,
@@ -339,6 +347,9 @@ impl App {
             Page::Short => Content::Address(address::Page::build(&mut builder, false)),
             Page::Long => Content::Address(address::Page::build(&mut builder, true)),
             Page::Proxy => Content::Proxy(proxy::Page::build(&mut builder)),
+            Page::Display => Content::Display(screen::Page::build(&mut builder)),
+            Page::Night => Content::Night(screen::Night::build(&mut builder)),
+            Page::Tint => Content::Tint(screen::Tint::build(&mut builder)),
             Page::Sound => Content::Sound(volume::Page::build(&mut builder)),
             Page::Programs => Content::Programs(volume::Programs::build(&mut builder)),
             Page::About => Content::About(about::About::build(&mut builder)),
@@ -506,6 +517,9 @@ impl App {
                 page.command(self.window, id, notice);
                 false
             }
+            Some(Content::Display(page)) => page.command(self.window, id, notice),
+            Some(Content::Night(page)) => page.command(id, notice),
+            Some(Content::Tint(page)) => page.command(self.window, id, notice),
             Some(Content::Sound(page)) => {
                 page.command(self.window, id, notice);
                 false
@@ -528,6 +542,7 @@ impl App {
 
     /// Another second has passed.
     fn tick(&self) {
+        screen::check_trial();
         let mut is_outdated = false;
         let Ok(content) = self.content.try_borrow() else {
             return;
@@ -537,6 +552,10 @@ impl App {
             // Windows has many ways of saying that the network has changed. Looking is enough.
             Some(Content::Network(page)) => page.refresh(),
             Some(Content::Address(page)) => page.refresh(),
+            // Those of the screen are also changed by other programs and by the time of day.
+            Some(Content::Display(page)) if !self.is_sliding.get() => is_outdated = page.refresh(),
+            Some(Content::Night(page)) if !self.is_sliding.get() => page.refresh(),
+            Some(Content::Tint(page)) if !self.is_sliding.get() => page.refresh(),
             // The volume is also changed by the taskbar, the keys and other programs.
             Some(Content::Sound(page)) if !self.is_sliding.get() => is_outdated = page.refresh(),
             Some(Content::Programs(page)) if !self.is_sliding.get() => {
@@ -559,6 +578,9 @@ impl App {
             return;
         };
         match &*content {
+            Some(Content::Display(page)) => page.slide(slider),
+            Some(Content::Night(page)) => page.slide(),
+            Some(Content::Tint(page)) => page.slide(),
             Some(Content::Sound(page)) => page.slide(slider),
             Some(Content::Programs(page)) => page.slide(slider),
             _ => {}
@@ -597,10 +619,13 @@ impl App {
             Some(Content::Region(region)) => region.refresh(),
             Some(Content::Formats(formats)) => formats.refresh(),
             Some(Content::Proxy(page)) => page.refresh(),
-            // The network and the sound are looked at every second.
+            // The network, the screen and the sound are looked at every second.
             Some(
                 Content::Network(_)
                 | Content::Address(_)
+                | Content::Display(_)
+                | Content::Night(_)
+                | Content::Tint(_)
                 | Content::Sound(_)
                 | Content::Programs(_)
                 | Content::About(_),
@@ -618,6 +643,15 @@ impl App {
             Some(Content::Clock(clock)) => clock.apply(self.window),
             Some(Content::Region(region)) => region.apply(),
             Some(Content::Formats(formats)) => formats.apply(),
+            Some(Content::Display(page)) => page.apply(),
+            Some(Content::Night(page)) => {
+                page.apply();
+                Ok(())
+            }
+            Some(Content::Tint(page)) => {
+                page.apply();
+                Ok(())
+            }
             // The others do it when their button is pressed.
             _ => Ok(()),
         }
@@ -638,8 +672,7 @@ pub fn show_focused() {
 
 /// Brings the window that was already open to the front.
 pub fn show_in(open: Window, page: Option<Page>) {
-    let index = Page::ALL.iter().position(|&other| Some(other) == page);
-    open.post(wm::SHOW_PAGE, index.unwrap_or(usize::MAX), 0);
+    open.post(wm::SHOW_PAGE, page.map_or(usize::MAX, Page::row), 0);
     open.bring_to_front();
 }
 
@@ -650,10 +683,8 @@ pub fn open(page: Page) -> bool {
     };
     let dpi = window.dpi();
     let tree = Tree::new(window, id::TREE);
-    for page in Page::ALL {
-        let parent = page.parent();
-        let parent = parent.and_then(|parent| Page::ALL.iter().position(|&one| one == parent));
-        tree.add(parent, page.title(), page.icon());
+    for page in Page::shown() {
+        tree.add(page.parent().map(Page::row), page.title(), page.icon());
     }
     let app: &'static App = Box::leak(Box::new(App {
         window,
@@ -675,7 +706,7 @@ pub fn open(page: Page) -> bool {
     let area = window.area();
     let (width, height) = (app.scaled(SIZE.0), app.scaled(SIZE.1));
     window.place(area.left, area.top, width, height);
-    app.show(page);
+    app.show(Page::shown()[page.row()]);
     window.show();
     app.tree.window.focus();
     window.start_timer(SECOND);
@@ -690,7 +721,10 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
         return default();
     };
     match message {
-        wm::DESTROY => quit(),
+        wm::DESTROY => {
+            screen::undo();
+            quit();
+        }
         wm::SIZE => app.place(),
         wm::ERASE => {
             let result = default();
@@ -718,7 +752,7 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
                 if (*header).window == app.tree.window.0 && (*header).code == Notice::SELECTED {
                     // While it is being filled in, or when it is this program that selects it, it
                     // is the same one or there is still none.
-                    let page = Page::ALL.get((*notice).row()).copied();
+                    let page = Page::shown().get((*notice).row()).copied();
                     let is_shown = app.content.borrow().is_some();
                     if let Some(page) = page.filter(|&page| is_shown && page != app.page.get()) {
                         app.show(page);
@@ -760,10 +794,14 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
             if let Err(problem) = result {
                 app.window.error(&problem);
             }
+            // A mode that has just been set changes the whole page.
+            if app.page.get() == Page::Display {
+                app.tick();
+            }
         }
         wm::NETWORK_DONE => app.network_done(),
         wm::SHOW_PAGE => {
-            if let Some(&page) = Page::ALL.get(w) {
+            if let Some(&page) = Page::shown().get(w) {
                 app.show(page);
             }
         }

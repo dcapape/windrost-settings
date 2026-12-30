@@ -18,8 +18,11 @@ system that runs Windows programs. Its interface is in Spanish.
 | Red → IPv4 | Address, mask, gateway and DNS servers, automatic or chosen | `ipv4` |
 | Red → IPv6 | The same, with IPv6 | `ipv6` |
 | Red → Proxy | Proxy server and its exceptions; on Windows, also automatic detection and the script | `proxy` |
-| Sonido | Volume, balance and mute of the speakers, their format and a test sound; the microphone too, if there is one | `sonido` |
-| Sonido → Programas | The volume of each program that is using the sound | `programas` |
+| Pantalla | Resolution, orientation and refresh rate of each screen, which go back by themselves unless they are confirmed, and the brightness | `pantalla` |
+| Pantalla → Luz nocturna | Only in mi-os: how warm it is, and its hours | `luz` |
+| Pantalla → Tono | Only in mi-os: a tint for the whole screen | `tono` |
+| Sonido | Volume, balance and mute of the speakers, their format, the other devices and a test sound; the microphone too, if there is one. In mi-os, also mono sound | `sonido` |
+| Sonido → Programas | The volume of the system and of each program that is using the sound, and a button that puts all of them back | `programas` |
 | Acerca de | System, processor, memory and disk, which can be copied as text | `acerca` |
 
 `windrost-settings región` opens that page. The names Windows gives them, such as
@@ -45,6 +48,9 @@ proxy belongs to the user and is changed with `wininet.dll`.
   page has buttons there that open the pages of Windows.
 - Several addresses on a card, WINS, metrics and sharing are not included. A card that has several IPv4
   addresses is left with one if its address is changed here.
+- Night light, scale, HDR, color filters, graphics of each program and mono sound have no public functions
+  in Windows. The pages of the screen and the sound have buttons there that open those of Windows.
+- The brightness is that of the panel of a laptop. That of other screens is not included.
 - The device that is used by default can only be changed in Windows, where a button opens the page that
   does it: there is no public function for it.
 - The languages of the system, keyboard, voice, other calendars and native digits are not included.
@@ -53,7 +59,7 @@ proxy belongs to the user and is changed with `wininet.dll`.
 
 The tests that change settings are run in mi-os, in a virtual machine. On Windows it has only been
 checked that all the functions it uses exist: **changing the region, number and money formats, the
-network, the proxy and the sound has not been tested there yet**.
+network, the proxy, the screen and the sound has not been tested there yet**.
 
 ## Build
 

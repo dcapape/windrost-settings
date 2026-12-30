@@ -8,6 +8,7 @@ mod about;
 mod address;
 mod cards;
 mod clock;
+mod display;
 mod formats;
 mod manifest;
 mod native;
@@ -16,6 +17,7 @@ mod network;
 mod proxy;
 mod region;
 mod registry;
+mod screen;
 mod sound;
 mod system;
 mod taskbar;
@@ -25,6 +27,7 @@ mod window;
 mod zones;
 
 use native::Window;
+use std::sync::OnceLock;
 
 const TITLE: &str = "Configuración";
 const CLASS: &str = "WindrostSettings";
@@ -40,13 +43,16 @@ pub enum Page {
     Short,
     Long,
     Proxy,
+    Display,
+    Night,
+    Tint,
     Sound,
     Programs,
     About,
 }
 
 impl Page {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 14] = [
         Self::Clock,
         Self::Region,
         Self::Numbers,
@@ -55,6 +61,9 @@ impl Page {
         Self::Short,
         Self::Long,
         Self::Proxy,
+        Self::Display,
+        Self::Night,
+        Self::Tint,
         Self::Sound,
         Self::Programs,
         Self::About,
@@ -65,9 +74,34 @@ impl Page {
         match self {
             Self::Numbers | Self::Money => Some(Self::Region),
             Self::Short | Self::Long | Self::Proxy => Some(Self::Network),
+            Self::Night | Self::Tint => Some(Self::Display),
             Self::Programs => Some(Self::Sound),
-            Self::Clock | Self::Region | Self::Network | Self::Sound | Self::About => None,
+            Self::Clock
+            | Self::Region
+            | Self::Network
+            | Self::Display
+            | Self::Sound
+            | Self::About => None,
         }
+    }
+
+    /// Those of this system. Windows only lets its own window change the night light and the tint:
+    /// there, the page of the screen has the buttons that open it.
+    fn shown() -> &'static [Self] {
+        static SHOWN: OnceLock<Vec<Page>> = OnceLock::new();
+        SHOWN.get_or_init(|| {
+            let is_mi_os = system::is_mi_os();
+            let is_shown = |page: &Self| is_mi_os || !matches!(page, Self::Night | Self::Tint);
+            Self::ALL.into_iter().filter(is_shown).collect()
+        })
+    }
+
+    /// Its place in the tree. If it is not there, that of the one it would be inside of.
+    fn row(self) -> usize {
+        let place = |page: Self| Self::shown().iter().position(|&other| other == page);
+        place(self)
+            .or_else(|| place(self.parent()?))
+            .unwrap_or_default()
     }
 
     fn title(self) -> &'static str {
@@ -80,6 +114,9 @@ impl Page {
             Self::Short => "IPv4",
             Self::Long => "IPv6",
             Self::Proxy => "Proxy",
+            Self::Display => "Pantalla",
+            Self::Night => "Luz nocturna",
+            Self::Tint => "Tono",
             Self::Sound => "Sonido",
             Self::Programs => "Programas",
             Self::About => "Acerca de",
@@ -96,6 +133,9 @@ impl Page {
             Self::Network => '\u{E839}',
             Self::Short | Self::Long => '\u{E968}',
             Self::Proxy => '\u{E774}',
+            Self::Display => '\u{E7F4}',
+            Self::Night => '\u{E708}',
+            Self::Tint => '\u{E790}',
             Self::Sound => '\u{E767}',
             Self::Programs => '\u{E9E9}',
             Self::About => '\u{E946}',
@@ -118,6 +158,13 @@ impl Page {
             "ipv4" => Some(Self::Short),
             "ipv6" => Some(Self::Long),
             "proxy" | "network-proxy" => Some(Self::Proxy),
+            "pantalla"
+            | "display"
+            | "display-advanced"
+            | "screenrotation"
+            | "easeofaccess-display" => Some(Self::Display),
+            "luz" | "nightlight" => Some(Self::Night),
+            "tono" | "easeofaccess-colorfilter" => Some(Self::Tint),
             "sonido"
             | "sound"
             | "sound-devices"
@@ -171,6 +218,8 @@ mod tests {
         assert_eq!(Page::parse("ms-settings:"), None);
         assert_eq!(Page::parse("sonido"), Some(Page::Sound));
         assert_eq!(Page::parse("ms-settings:sound"), Some(Page::Sound));
-        assert_eq!(Page::parse("pantalla"), None);
+        assert_eq!(Page::parse("pantalla"), Some(Page::Display));
+        assert_eq!(Page::parse("ms-settings:nightlight"), Some(Page::Night));
+        assert_eq!(Page::parse("impresoras"), None);
     }
 }

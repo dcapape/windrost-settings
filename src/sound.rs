@@ -152,6 +152,44 @@ impl Devices {
         });
         device.map(Device)
     }
+
+    /// The names of those that can be used.
+    pub fn names(&self, flow: Flow) -> Vec<String> {
+        type List = unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32;
+        type Item = unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32;
+        const ACTIVE: u32 = 1;
+        // SAFETY: they are `EnumAudioEndpoints`, `GetCount` and `Item`.
+        unsafe {
+            let list = self.0.method::<List>(3);
+            let list = Object::given(|target| list(self.0.0, flow as u32, ACTIVE, target));
+            let Some(list) = list else {
+                return Vec::new();
+            };
+            let count: u32 = list.get(3).unwrap_or_default();
+            let item = list.method::<Item>(4);
+            let devices = (0..count).filter_map(|at| {
+                let device = Object::given(|target| item(list.0, at, target))?;
+                Device(device).name()
+            });
+            devices.collect()
+        }
+    }
+}
+
+/// Whether both sides sound the same. Only mi-os says so.
+pub fn is_mono() -> Option<bool> {
+    type Get = unsafe extern "system" fn() -> i32;
+    let address = find_in("mmdevapi.dll", c"MiosIsMono")?;
+    // SAFETY: it is the type of that function.
+    Some(unsafe { std::mem::transmute::<*const c_void, Get>(address)() != 0 })
+}
+
+pub fn set_mono(is_mono: bool) {
+    type Set = unsafe extern "system" fn(i32) -> i32;
+    if let Some(address) = find_in("mmdevapi.dll", c"MiosSetMono") {
+        // SAFETY: it is the type of that function.
+        unsafe { std::mem::transmute::<*const c_void, Set>(address)(is_mono.into()) };
+    }
 }
 
 /// `IMMDevice`.

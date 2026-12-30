@@ -674,6 +674,43 @@ pub fn start_controls() {
 }
 
 /// The control that receives the keys.
+/// The window of the system to choose a color, as `0xRRGGBB`.
+pub fn choose_color(owner: Window, color: u32) -> Option<u32> {
+    /// `CHOOSECOLORW`.
+    #[repr(C)]
+    struct Asked {
+        size: u32,
+        owner: usize,
+        module: usize,
+        color: u32,
+        custom: *mut [u32; 16],
+        flags: u32,
+        data: usize,
+        hook: usize,
+        template: usize,
+    }
+    type Choose = unsafe extern "system" fn(*mut Asked) -> i32;
+    const START_WITH_IT_AND_OPEN: u32 = 1 | 2;
+    // They go as `0xBBGGRR`.
+    let swap = |color: u32| color >> 16 & 0xFF | color & 0xFF00 | (color & 0xFF) << 16;
+    let mut custom = [0xFF_FFFF; 16];
+    let mut asked = Asked {
+        size: size_of::<Asked>() as u32,
+        owner: owner.0,
+        module: 0,
+        color: swap(color),
+        custom: &mut custom,
+        flags: START_WITH_IT_AND_OPEN,
+        data: 0,
+        hook: 0,
+        template: 0,
+    };
+    let address = find_in("comdlg32.dll", c"ChooseColorW")?;
+    // SAFETY: it is the type of that function, and everything lives until it comes back.
+    let chosen = unsafe { std::mem::transmute::<*const c_void, Choose>(address)(&mut asked) };
+    (chosen != 0).then(|| swap(asked.color))
+}
+
 pub fn focused() -> Window {
     // SAFETY: it has no requirements.
     Window(unsafe { GetFocus() })

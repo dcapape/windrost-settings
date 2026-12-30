@@ -8,11 +8,19 @@ use crate::window::{Builder, Slider, cb};
 const MUTE: u16 = 210;
 const MUTE_INPUT: u16 = 211;
 const TEST: u16 = 212;
-const MORE: u16 = 213;
+const MONO: u16 = 213;
+const RESET: u16 = 214;
+/// The first of the buttons that open something of Windows.
+const LINKS: u16 = 215;
 /// The first of those of the programs.
 const PROGRAMS: u16 = 300;
 
-const MORE_IN_WINDOWS: &str = "ms-settings:sound";
+const IN_WINDOWS: [(&str, &str); 4] = [
+    ("Elegir dispositivo", "ms-settings:sound"),
+    ("Todos los dispositivos", "ms-settings:sound-devices"),
+    ("Mezclador", "ms-settings:apps-volume"),
+    ("Sonido mono", "ms-settings:easeofaccess-audio"),
+];
 /// The ends of the balance.
 const SIDE: i32 = 100;
 
@@ -96,8 +104,21 @@ pub struct Page {
     devices: Option<Devices>,
     output: Option<Level>,
     input: Option<Level>,
+    /// Only in mi-os.
+    mono: Option<Window>,
     /// What there was when the page was built, even if its volume cannot be changed.
     shown: [Option<String>; 2],
+}
+
+/// The devices that are not the usual one.
+fn show_others(builder: &mut Builder, devices: Option<&Devices>, flow: Flow, usual: Option<&str>) {
+    let mut names = devices.map_or(Vec::new(), |devices| devices.names(flow));
+    if let Some(at) = names.iter().position(|name| Some(name.as_str()) == usual) {
+        names.remove(at);
+    }
+    if !names.is_empty() {
+        builder.lines("Otros").set_text(&names.join("\r\n"));
+    }
 }
 
 fn identifiers(devices: Option<&Devices>) -> [Option<String>; 2] {
@@ -125,24 +146,36 @@ impl Page {
             }
             level
         });
-        let mut buttons = Vec::new();
-        if output.is_some() {
-            buttons.push(("Probar", TEST));
-        }
-        if !system::is_mi_os() {
-            buttons.push(("Más opciones en Windows", MORE));
-        }
-        builder.buttons(&buttons);
-        let input = input.and_then(|input| {
-            builder.heading("Entrada");
-            builder.row("Dispositivo", &input.name().unwrap_or_default());
-            Level::build(builder, &input, Flow::Input)
+        let has_mono = output.is_some() && sound::is_mono().is_some();
+        let mono = has_mono.then(|| {
+            let mono = builder.check("Sonido mono", MONO);
+            mono.set_text("Lo mismo por los dos lados");
+            mono
         });
+        show_others(builder, devices.as_ref(), Flow::Output, name.as_deref());
+        if output.is_some() {
+            builder.button("Probar", TEST);
+        }
+        let input = input.and_then(|input| {
+            let name = input.name();
+            builder.heading("Entrada");
+            builder.row("Dispositivo", name.as_deref().unwrap_or_default());
+            let level = Level::build(builder, &input, Flow::Input);
+            show_others(builder, devices.as_ref(), Flow::Input, name.as_deref());
+            level
+        });
+        if !system::is_mi_os() {
+            builder.heading("En la Configuración de Windows");
+            let links = (LINKS..).zip(IN_WINDOWS);
+            let links: Vec<(&str, u16)> = links.map(|(id, (name, _))| (name, id)).collect();
+            builder.buttons(&links);
+        }
         let page = Self {
             shown: identifiers(devices.as_ref()),
             devices,
             output: level,
             input,
+            mono,
         };
         page.refresh();
         page
@@ -155,6 +188,10 @@ impl Page {
     /// Says whether the devices are no longer the ones that it shows.
     pub fn refresh(&self) -> bool {
         self.levels().for_each(Level::refresh);
+        if let Some(mono) = self.mono {
+            let is_mono = sound::is_mono() == Some(true);
+            mono.send(cb::SET_CHECK, is_mono.into(), 0);
+        }
         identifiers(self.devices.as_ref()) != self.shown
     }
 
@@ -171,8 +208,17 @@ impl Page {
             MUTE => &self.output,
             MUTE_INPUT => &self.input,
             TEST => return sound::test(),
-            MORE => return window.open(MORE_IN_WINDOWS),
-            _ => return,
+            MONO => {
+                let is_mono = self.mono.map(|mono| mono.send(cb::GET_CHECK, 0, 0) != 0);
+                return sound::set_mono(is_mono == Some(true));
+            }
+            _ => {
+                let link = id.checked_sub(LINKS).map(usize::from);
+                if let Some((_, address)) = link.and_then(|link| IN_WINDOWS.get(link)) {
+                    window.open(address);
+                }
+                return;
+            }
         };
         if let Some(level) = level {
             level.device.mute(level.mute.send(cb::GET_CHECK, 0, 0) != 0);
@@ -190,6 +236,8 @@ struct Program {
 
 pub struct Programs {
     devices: Option<Devices>,
+    /// That of the whole system.
+    output: Option<Level>,
     shown: Vec<Program>,
 }
 
@@ -217,6 +265,8 @@ fn grouped(devices: Option<&Devices>) -> Vec<Vec<Session>> {
 impl Programs {
     pub fn build(builder: &mut Builder) -> Self {
         let devices = Devices::open();
+        let output = devices.as_ref().and_then(|all| all.usual(Flow::Output));
+        let output = output.and_then(|output| Level::build(builder, &output, Flow::Output));
         let groups = grouped(devices.as_ref());
         if groups.is_empty() {
             builder.note("Aquí aparecen los programas que usan el sonido. Ahora no hay ninguno.");
@@ -235,12 +285,17 @@ impl Programs {
         let page = Self {
             shown: shown.collect(),
             devices,
+            output,
         };
+        if !page.shown.is_empty() {
+            builder.button("Restablecer", RESET);
+        }
         page.show();
         page
     }
 
     fn show(&self) {
+        self.output.iter().for_each(Level::refresh);
         for program in &self.shown {
             let session = &program.sessions[0];
             let level = percent(session.level());
@@ -261,6 +316,13 @@ impl Programs {
     }
 
     pub fn slide(&self, slider: Window) {
+        if self
+            .output
+            .as_ref()
+            .is_some_and(|output| output.slide(slider))
+        {
+            return;
+        }
         let mut programs = self.shown.iter();
         if let Some(program) = programs.find(|program| program.volume.control == slider) {
             let level = program.volume.position();
@@ -272,9 +334,26 @@ impl Programs {
     }
 
     pub fn command(&self, id: u16, notice: u16) {
+        match (id, &self.output) {
+            _ if notice != 0 => return,
+            (MUTE, Some(output)) => {
+                return output
+                    .device
+                    .mute(output.mute.send(cb::GET_CHECK, 0, 0) != 0);
+            }
+            // All of them as loud as the system.
+            (RESET, _) => {
+                for session in self.shown.iter().flat_map(|program| &program.sessions) {
+                    session.set_level(1.0);
+                    session.mute(false);
+                }
+                return self.show();
+            }
+            _ => {}
+        }
         let index = id.checked_sub(PROGRAMS).map(usize::from);
         let program = index.and_then(|index| self.shown.get(index));
-        if let Some(program) = program.filter(|_| notice == 0) {
+        if let Some(program) = program {
             let muted = program.mute.send(cb::GET_CHECK, 0, 0) != 0;
             program
                 .sessions
