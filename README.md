@@ -43,9 +43,9 @@ same functions as any other program: `SetDynamicTimeZoneInformation`, `SetUserGe
 `SetLocaleInfoW`. The addresses and the proxy are the exception: half of an address would leave the
 computer without a network, so they have a **Guardar** button.
 
-The network is changed with `netsh` and `ipconfig`, on both systems, and only what is different. On
-Windows, that needs an administrator: the window asks for permission when saving, and not before. The
-proxy belongs to the user and is changed with `wininet.dll`.
+The network is changed with `netsh` and `ipconfig`, on both systems, and only what is different. That
+needs an administrator: the window asks for permission when saving, and not before. The proxy belongs
+to the user and is changed with `wininet.dll`.
 
 ## Differences between systems
 
@@ -55,7 +55,7 @@ proxy belongs to the user and is changed with `wininet.dll`.
   [RustShell](https://github.com/dcapape/RustShell/tree/mi-os). In Windows, a button opens its page.
 - The clock of the taskbar and Internet time can only be changed in mi-os: Windows has no functions for
   them. There, a button opens the page of Windows. In mi-os they are in the same registry values as in
-  Windows, and `w32tm.exe` sets the time.
+  Windows, and `w32tm.exe` sets the time, after asking for permission.
 - VPN, airplane mode, mobile hotspot and data usage per program are only in Windows. The network page has
   buttons there that open the pages of Windows, and also that of Wi-Fi: the one here is only for mi-os,
   although it only uses `wlanapi.dll`, because it has not been tested in Windows.
