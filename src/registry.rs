@@ -93,12 +93,6 @@ impl Place {
         self.write(DWORD, &number.to_le_bytes())
     }
 
-    pub fn set_text(&self, text: &str) -> io::Result<()> {
-        const TEXT: u32 = 1;
-        let data: Vec<u8> = wide(text).into_iter().flat_map(u16::to_le_bytes).collect();
-        self.write(TEXT, &data)
-    }
-
     fn write(&self, kind: u32, data: &[u8]) -> io::Result<()> {
         let (path, name) = (wide(self.path), wide(self.name));
         let root = self.root as isize;

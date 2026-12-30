@@ -3,11 +3,10 @@
 
 use crate::formats::write_moment;
 use crate::native::{Window, announce_change, local_from_units, wm};
+use crate::netsh;
 use crate::registry::{Place, Root};
 use crate::window::{Builder, cb};
 use std::io;
-use std::os::windows::process::CommandExt;
-use std::process::Command;
 use std::sync::Mutex;
 
 const CLOCK: u16 = 210;
@@ -38,6 +37,9 @@ const LAST: Place = Place {
     path: r"SYSTEM\CurrentControlSet\Services\W32Time\Config",
     name: "LastKnownGoodTime",
 };
+
+const SYNCHRONIZE: &str = "w32tm /resync";
+const CONFIGURE: &str = "w32tm /config /syncfromflags:";
 
 /// How the last question to the network is going.
 enum Asking {
@@ -105,15 +107,15 @@ impl Extras {
         // The rest are about the focus.
         const CLICKED: u16 = 0;
         if notice == CLICKED && id == NOW {
-            self.ask(window);
+            self.ask(window, vec![SYNCHRONIZE.into()]);
         }
         notice == CLICKED && [CLOCK, SECONDS, AUTOMATIC].contains(&id)
     }
 
-    fn ask(&self, window: Window) {
+    fn ask(&self, window: Window, orders: Vec<String>) {
         set_asking(Asking::Yes);
         std::thread::spawn(move || {
-            set_asking(match synchronize() {
+            set_asking(match carry_out(&orders) {
                 Ok(()) => Asking::No,
                 Err(problem) => Asking::Failed(problem),
             });
@@ -137,11 +139,12 @@ impl Extras {
         }
         let automatic = is_on(self.automatic);
         if automatic != is_automatic() {
-            KIND.set_text(if automatic { "NTP" } else { "NoSync" })?;
-            // Whoever turns it on does not want to wait until the next time.
-            if automatic {
-                self.ask(window);
-            }
+            let orders = match automatic {
+                // Whoever turns it on does not want to wait until the next time.
+                true => vec![format!("{CONFIGURE}manual"), SYNCHRONIZE.into()],
+                false => vec![format!("{CONFIGURE}no")],
+            };
+            self.ask(window, orders);
         }
         Ok(())
     }
@@ -153,18 +156,11 @@ fn is_automatic() -> bool {
 }
 
 /// The one that knows how to do it is a command, as in Windows.
-fn synchronize() -> Result<(), String> {
-    const NO_WINDOW: u32 = 0x0800_0000;
-    let mut command = Command::new(r"C:\Windows\System32\w32tm.exe");
-    let output = command.arg("/resync").creation_flags(NO_WINDOW).output();
-    let output = output.map_err(|error| error.to_string())?;
-    match output.status.success() {
-        true => Ok(()),
-        false => {
-            // Only what has happened: the reason does not fit.
-            let problem = String::from_utf8_lossy(&output.stderr);
-            let short = problem.split(": ").next().unwrap_or_default();
-            Err(short.trim().into())
-        }
-    }
+fn carry_out(orders: &[String]) -> Result<(), String> {
+    // Only what has happened: the reason does not fit.
+    let short = |problem: String| match problem.split_once(": ") {
+        Some((short, _)) => short.trim().into(),
+        None => problem,
+    };
+    netsh::carry_out(orders).map_err(short)
 }

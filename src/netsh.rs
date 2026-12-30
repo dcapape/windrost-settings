@@ -1,7 +1,9 @@
 //! Changing the network with the programs of the system, `netsh.exe` and `ipconfig.exe`, which are
-//! the same in Windows and in mi-os. In Windows only an administrator can: this program opens itself
-//! again with permission, and that other one is what runs them.
+//! the same in Windows and in mi-os. Only an administrator can: this program opens itself again with
+//! permission, and that other one is what runs them. The clock and the page file are set in the same
+//! way.
 
+use crate::memory;
 use crate::native::{Window, decode_console, run_as_administrator, wm};
 use crate::network::Card;
 use crate::system;
@@ -153,10 +155,7 @@ pub fn start(window: Window, orders: Vec<String>) {
         return;
     }
     std::thread::spawn(move || {
-        let result = match system::is_mi_os() {
-            true => run(&orders),
-            false => ask_for_permission(&orders),
-        };
+        let result = carry_out(&orders);
         if let Ok(mut place) = RESULT.lock() {
             *place = Some(result);
         }
@@ -171,11 +170,24 @@ pub fn take_result() -> Result<(), String> {
     result.unwrap_or(Ok(()))
 }
 
+/// Runs them, and asks for permission if it is needed. Not getting it is not a failure.
+pub fn carry_out(orders: &[String]) -> Result<(), String> {
+    match system::is_elevated() {
+        true => run(orders),
+        false => ask_for_permission(orders),
+    }
+}
+
 /// One by one, until one fails.
 fn run(orders: &[String]) -> Result<(), String> {
     const WITHOUT_CONSOLE: u32 = 0x0800_0000;
     let folder = system::folder();
     for order in orders {
+        // This one needs no other program.
+        if let Some(choice) = memory::Choice::from_order(order) {
+            choice.keep()?;
+            continue;
+        }
         let (program, arguments) = order.split_once(' ').unwrap_or((order, ""));
         let path: PathBuf = folder.join("System32").join(format!("{program}.exe"));
         let output = Command::new(&path)
@@ -207,8 +219,9 @@ fn decode(text: &str) -> Option<Vec<String>> {
     let text = String::from_utf8(bytes.collect::<Option<Vec<u8>>>()?).ok()?;
     let orders: Vec<String> = text.split('\n').map(String::from).collect();
     let is_ours = |order: &String| {
-        let starts = ["netsh interface ", "ipconfig /renew "];
+        let starts = ["netsh interface ", "ipconfig /renew ", "w32tm /"];
         starts.iter().any(|start| order.starts_with(start))
+            || memory::Choice::from_order(order).is_some()
     };
     orders.iter().all(is_ours).then_some(orders)
 }
@@ -226,7 +239,7 @@ pub fn apply(encoded: &str) -> bool {
         None => Err("No se entiende lo que hay que cambiar.".into()),
     };
     if let Err(problem) = &result {
-        Window(0).error(&format!("No se puede cambiar la red.\r\n\r\n{problem}"));
+        Window(0).error(&format!("No se ha podido cambiar.\r\n\r\n{problem}"));
     }
     result.is_ok()
 }

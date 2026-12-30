@@ -1,8 +1,10 @@
 //! The page of the system: the memory and its page file, with the choices of the "Virtual memory"
-//! window of Windows. What is chosen is kept where Windows does, and is applied on restarting. In
-//! Windows it is only shown: a button opens the window that changes it.
+//! window of Windows. What is chosen is kept where Windows does, and is applied on restarting. It
+//! belongs to the whole computer, so changing it needs an administrator. In Windows it is only shown:
+//! a button opens the window that changes it.
 
 use crate::native::{Window, until_null};
+use crate::netsh;
 use crate::registry::{Place, Root};
 use crate::system;
 use crate::window::{Builder, cb, field};
@@ -28,6 +30,9 @@ const FILES: Place = Place {
 const AUTOMATIC: &str = r"?:\pagefile.sys";
 const PATH: &str = r"C:\pagefile.sys";
 
+/// How the order for the program with permission starts.
+const ORDER: &str = "memoria ";
+
 /// The limits, in megabytes: that of Windows and what fits in a file of FAT32.
 const LEAST: u32 = 16;
 const MOST: u32 = 4095;
@@ -39,7 +44,7 @@ const HOWS: [&str; 3] = [
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Choice {
+pub enum Choice {
     Automatic,
     /// Its smallest and its largest size, in megabytes.
     Custom(u32, u32),
@@ -88,6 +93,35 @@ impl Choice {
             true => Ok(Self::Custom(smallest, largest)),
             false => Err("El tamaño máximo no puede ser menor que el inicial.".into()),
         }
+    }
+
+    /// For the program that has permission, which only takes what this window could have written.
+    fn order(self) -> String {
+        match self {
+            Self::Automatic => format!("{ORDER}automatico"),
+            Self::Custom(smallest, largest) => format!("{ORDER}{smallest} {largest}"),
+            Self::Nothing => format!("{ORDER}ninguno"),
+        }
+    }
+
+    pub fn from_order(order: &str) -> Option<Self> {
+        match order.strip_prefix(ORDER)? {
+            "automatico" => Some(Self::Automatic),
+            "ninguno" => Some(Self::Nothing),
+            sizes => {
+                let (smallest, largest) = sizes.split_once(' ')?;
+                Self::custom(smallest, largest).ok()
+            }
+        }
+    }
+
+    /// Keeps it for the next start.
+    pub fn keep(self) -> Result<(), String> {
+        if !system::is_mi_os() {
+            return Err("Solo se puede hacer en mi-os.".into());
+        }
+        let result = FILES.set_texts(&self.write());
+        result.map_err(|error| format!("No se puede guardar: {error}"))
     }
 
     fn index(self) -> usize {
@@ -269,11 +303,10 @@ impl Page {
             return;
         };
         match id {
-            SAVE if notice == 0 => {
-                if let Err(problem) = self.save(form) {
-                    window.error(&problem);
-                }
-            }
+            SAVE if notice == 0 => match Self::wanted(form) {
+                Ok(wanted) => netsh::start(window, vec![wanted.order()]),
+                Err(problem) => window.error(&problem),
+            },
             HOW if cb::has_chosen(notice) => self.look_for_changes(form),
             SMALLEST | LARGEST if notice == field::CHANGED => self.look_for_changes(form),
             _ => {}
@@ -286,15 +319,12 @@ impl Page {
         self.enable(form);
     }
 
-    fn save(&self, form: &Form) -> Result<(), String> {
-        let wanted = Self::wanted(form)?;
-        FILES
-            .set_texts(&wanted.write())
-            .map_err(|error| format!("No se puede guardar: {error}"))?;
-        self.is_dirty.set(false);
-        self.shown.set(None);
-        self.refresh();
-        Ok(())
+    /// The change has ended, or nobody has given permission for it.
+    pub fn done(&self) {
+        if let Some(form) = &self.form {
+            self.shown.set(Some(Choice::read()));
+            self.look_for_changes(form);
+        }
     }
 }
 
@@ -317,6 +347,7 @@ mod tests {
         assert_eq!(parse(&[""]), Choice::Nothing);
         assert_eq!(parse(&[]), Choice::Nothing);
         for choice in [Choice::Automatic, custom, Choice::Nothing] {
+            assert_eq!(Choice::from_order(&choice.order()), Some(choice));
             assert_eq!(Choice::parse(Some(&choice.write())), choice);
         }
     }
@@ -328,5 +359,8 @@ mod tests {
         assert!(Choice::custom("200", "100").is_err());
         assert!(Choice::custom("100", "4096").is_err());
         assert!(Choice::custom("", "100").is_err());
+        for bad in ["memoria", "memoria 1 2", "memoria 100", "netsh interface"] {
+            assert_eq!(Choice::from_order(bad), None, "{bad}");
+        }
     }
 }

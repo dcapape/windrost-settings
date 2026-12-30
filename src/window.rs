@@ -720,12 +720,16 @@ impl App {
             match &*content {
                 Some(Content::Network(page)) => page.done(),
                 Some(Content::Address(page)) => page.done(result.is_ok()),
+                Some(Content::System(page)) => page.done(),
                 _ => {}
             }
         }
         self.adapt();
         if let Err(problem) = result {
-            let start = "No se puede cambiar la red.";
+            let start = match self.page.get() {
+                Page::System => "No se puede cambiar el archivo de paginación.",
+                _ => "No se puede cambiar la red.",
+            };
             self.window.error(&format!("{start}\r\n\r\n{problem}"));
         }
     }

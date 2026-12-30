@@ -1,6 +1,6 @@
 //! What the system says about itself, asked in ways that mi-os and Windows share.
 
-use crate::native::{find_function, until_null, wide};
+use crate::native::{find_function, find_in, until_null, wide};
 use std::arch::x86_64::__cpuid;
 use std::ffi::{CStr, c_void};
 use std::path::PathBuf;
@@ -60,6 +60,15 @@ fn mi_os_version() -> Option<String> {
 
 pub fn is_mi_os() -> bool {
     mi_os_version().is_some()
+}
+
+/// Whether this program has the rights of an administrator.
+pub fn is_elevated() -> bool {
+    type IsAdministrator = unsafe extern "system" fn() -> i32;
+    find_in("shell32.dll", c"IsUserAnAdmin").is_some_and(|address| {
+        // SAFETY: it is the type of that function.
+        unsafe { std::mem::transmute::<*const c_void, IsAdministrator>(address)() != 0 }
+    })
 }
 
 pub fn name() -> String {
