@@ -4,7 +4,7 @@ use crate::native::*;
 use crate::tree::{Header, Notice, Tree};
 use crate::{
     CLASS, Page, TITLE, about, address, bar, bluetooth, cards, clock, devices, formats, languages,
-    netsh, proxy, region, screen, typing, volume, wifi, wireless,
+    mouse, netsh, proxy, region, screen, typing, volume, wifi, wireless,
 };
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -77,6 +77,7 @@ pub enum Content {
     Keyboard(typing::Page),
     Layouts(typing::Layouts),
     Aids(typing::Aids),
+    Mouse(mouse::Page),
     Taskbar(bar::Page),
     Languages(languages::Page),
     About(about::About),
@@ -425,6 +426,7 @@ impl App {
             Page::Keyboard => Content::Keyboard(typing::Page::build(&mut builder)),
             Page::Layouts => Content::Layouts(typing::Layouts::build(&mut builder)),
             Page::Aids => Content::Aids(typing::Aids::build(&mut builder)),
+            Page::Mouse => Content::Mouse(mouse::Page::build(&mut builder)),
             Page::Languages => Content::Languages(languages::Page::build(&mut builder)),
             Page::About => Content::About(about::About::build(&mut builder)),
         };
@@ -631,6 +633,7 @@ impl App {
                 page.command(id, notice);
                 false
             }
+            Some(Content::Mouse(page)) => page.command(self.window, id, notice),
             Some(Content::About(about)) => {
                 about.command(self.window, id);
                 false
@@ -673,6 +676,7 @@ impl App {
             Some(Content::Layouts(page)) => is_outdated = page.refresh(),
             Some(Content::Languages(page)) => is_outdated = page.refresh(),
             Some(Content::Aids(page)) if !self.is_sliding.get() => page.refresh(),
+            Some(Content::Mouse(page)) if !self.is_sliding.get() => is_outdated = page.refresh(),
             _ => {}
         }
         drop(content);
@@ -697,6 +701,7 @@ impl App {
             Some(Content::Programs(page)) => page.slide(slider),
             Some(Content::Keyboard(page)) => page.slide(),
             Some(Content::Aids(page)) => page.slide(slider),
+            Some(Content::Mouse(page)) => page.slide(slider),
             _ => {}
         }
     }
@@ -759,7 +764,7 @@ impl App {
             Some(Content::Formats(formats)) => formats.refresh(),
             Some(Content::Proxy(page)) => page.refresh(),
             Some(Content::Taskbar(page)) => page.refresh(),
-            // The network, the screen, the sound and the keyboard are looked at every second.
+            // The network, the screen, the sound, the keyboard and the mouse are looked at every second.
             Some(
                 Content::Network(_)
                 | Content::Wifi(_)
@@ -774,6 +779,7 @@ impl App {
                 | Content::Keyboard(_)
                 | Content::Layouts(_)
                 | Content::Aids(_)
+                | Content::Mouse(_)
                 | Content::Languages(_)
                 | Content::About(_),
             )
@@ -791,6 +797,10 @@ impl App {
             Some(Content::Region(region)) => region.apply(),
             Some(Content::Formats(formats)) => formats.apply(),
             Some(Content::Display(page)) => page.apply(),
+            Some(Content::Mouse(page)) => {
+                page.apply();
+                Ok(())
+            }
             Some(Content::Night(page)) => {
                 page.apply();
                 Ok(())

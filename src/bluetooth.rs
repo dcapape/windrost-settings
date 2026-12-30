@@ -199,7 +199,9 @@ impl Group {
 #[derive(Clone, PartialEq, Debug)]
 pub struct Device {
     pub address: u64,
+    /// Or its address, if it has not said it.
     pub name: String,
+    pub has_name: bool,
     pub group: Group,
     pub is_connected: bool,
     pub is_paired: bool,
@@ -216,6 +218,7 @@ impl Device {
                 "" => write_address(record.address),
                 name => name.into(),
             },
+            has_name: !name.trim().is_empty(),
             group: Group::new(record.class),
             is_connected: record.is_connected != 0,
             is_paired: record.is_remembered != 0,
@@ -296,10 +299,11 @@ pub fn paired() -> Vec<Device> {
     all
 }
 
-/// Those that have been seen and could be paired.
+/// Those that have been seen and could be paired. The ones that have not said their name are left out, as
+/// in Windows: there are many, and nobody would know which is which. They show up as soon as they say it.
 pub fn around() -> Vec<Device> {
     let mut all = list(true, 0);
-    all.retain(|device| !device.is_paired);
+    all.retain(|device| !device.is_paired && device.has_name);
     all
 }
 
@@ -574,6 +578,7 @@ mod tests {
             ..Device::new(&record)
         };
         assert_eq!(device.name, "00:02:5B:00:10:01");
+        assert!(!device.has_name);
         assert_eq!(device.group, Group::Audio);
     }
 

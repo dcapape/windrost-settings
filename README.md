@@ -32,6 +32,7 @@ system that runs Windows programs. Its interface is in Spanish.
 | Teclado | Layout in use, how long a key takes to repeat and how fast it does, with a field to try it | `teclado` |
 | Teclado → Distribuciones | The layouts to type with: adding, removing and choosing the first one | `distribuciones` |
 | Teclado → Accesibilidad | Sticky keys, filter keys and a sound for the lock keys | `accesibilidad` |
+| Ratón | Speed of the pointer, and going further when it is moved fast; the main button, the lines of the wheel and the time of the double click. In mi-os, also the speed of the touchpad, if there is one | `ratón` |
 | Acerca de | System, processor, memory and disk, which can be copied as text | `acerca` |
 
 `windrost-settings región` opens that page. The names Windows gives them, such as
@@ -77,7 +78,7 @@ proxy belongs to the user and is changed with `wininet.dll`.
 
 The tests that change settings are run in mi-os, in a virtual machine. On Windows it has only been
 checked that all the functions it uses exist: **changing the region, number and money formats, the
-network, the proxy, the screen, the sound and the keyboard has not been tested there yet**.
+network, the proxy, the screen, the sound, the keyboard and the mouse has not been tested there yet**.
 
 ## Build
 

@@ -390,6 +390,8 @@ impl Cards {
                 self.choice.send_text(cb::ADD, &card.name);
             }
         }
+        // It would open with nothing inside.
+        self.choice.enable(!new.is_empty());
         *self.all.borrow_mut() = new;
         let chosen = self.chosen().map_or(0, |card| card.index);
         let index = self

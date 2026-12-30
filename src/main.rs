@@ -16,6 +16,7 @@ mod formats;
 mod keyboard;
 mod languages;
 mod manifest;
+mod mouse;
 mod native;
 mod netsh;
 mod network;
@@ -63,12 +64,13 @@ pub enum Page {
     Keyboard,
     Layouts,
     Aids,
+    Mouse,
     Languages,
     About,
 }
 
 impl Page {
-    const ALL: [Self; 22] = [
+    const ALL: [Self; 23] = [
         Self::Clock,
         Self::Region,
         Self::Numbers,
@@ -90,6 +92,7 @@ impl Page {
         Self::Keyboard,
         Self::Layouts,
         Self::Aids,
+        Self::Mouse,
         Self::About,
     ];
 
@@ -115,6 +118,7 @@ impl Page {
             | Self::Taskbar
             | Self::Sound
             | Self::Keyboard
+            | Self::Mouse
             | Self::Languages
             | Self::About => None,
         }
@@ -166,6 +170,7 @@ impl Page {
             Self::Keyboard => "Teclado",
             Self::Layouts => "Distribuciones",
             Self::Aids => "Accesibilidad",
+            Self::Mouse => "Ratón",
             Self::Languages => "Idioma",
             Self::About => "Acerca de",
         }
@@ -193,6 +198,7 @@ impl Page {
             Self::Keyboard => '\u{E765}',
             Self::Layouts => '\u{E92E}',
             Self::Aids => '\u{E776}',
+            Self::Mouse => '\u{E962}',
             Self::Languages => '\u{F2B7}',
             Self::About => '\u{E946}',
         }
@@ -235,6 +241,9 @@ impl Page {
             "idioma" | "idiomas" | "language" | "regionlanguage" => Some(Self::Languages),
             "distribuciones" | "keyboard-advanced" => Some(Self::Layouts),
             "accesibilidad" | "easeofaccess-keyboard" => Some(Self::Aids),
+            "raton" | "ratón" | "panel" | "mousetouchpad" | "devices-touchpad" => {
+                Some(Self::Mouse)
+            }
             "acerca" | "about" => Some(Self::About),
             _ => None,
         }
@@ -288,6 +297,8 @@ mod tests {
         assert_eq!(Page::parse("ms-settings:taskbar"), Some(Page::Taskbar));
         assert_eq!(Page::parse("ms-settings:bluetooth"), Some(Page::Bluetooth));
         assert_eq!(Page::parse("ms-settings:network-wifi"), Some(Page::Wifi));
+        assert_eq!(Page::parse("ratón"), Some(Page::Mouse));
+        assert_eq!(Page::parse("ms-settings:mousetouchpad"), Some(Page::Mouse));
         assert_eq!(Page::parse("impresoras"), None);
     }
 }
