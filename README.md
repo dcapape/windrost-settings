@@ -33,7 +33,8 @@ system that runs Windows programs. Its interface is in Spanish.
 | Teclado → Distribuciones | The layouts to type with: adding, removing and choosing the first one | `distribuciones` |
 | Teclado → Accesibilidad | Sticky keys, filter keys and a sound for the lock keys | `accesibilidad` |
 | Ratón | Speed of the pointer, and going further when it is moved fast; the main button, the lines of the wheel and the time of the double click. In mi-os, also the speed of the touchpad, if there is one | `ratón` |
-| Acerca de | System, processor, memory and disk, which can be copied as text | `acerca` |
+| Sistema | The memory, and the page file with its size and how much of it is in use. In mi-os, also choosing that the system manages it, its smallest and largest sizes, or having none, as in the "Virtual memory" window of Windows; it is applied on restarting. In Windows, a button opens that window | `sistema` |
+| Sistema → Acerca de | System, processor, memory and disk, which can be copied as text | `acerca` |
 
 `windrost-settings región` opens that page. The names Windows gives them, such as
 `ms-settings:dateandtime`, are also valid.
@@ -41,7 +42,7 @@ system that runs Windows programs. Its interface is in Spanish.
 **Changes are applied as soon as something is chosen**, for the whole system or the user, with the
 same functions as any other program: `SetDynamicTimeZoneInformation`, `SetUserGeoName` and
 `SetLocaleInfoW`. The addresses and the proxy are the exception: half of an address would leave the
-computer without a network, so they have a **Guardar** button.
+computer without a network, so they have a **Guardar** button. So does the page file.
 
 The network is changed with `netsh` and `ipconfig`, on both systems, and only what is different. On
 Windows, that needs an administrator: the window asks for permission when saving, and not before. The
@@ -56,6 +57,8 @@ proxy belongs to the user and is changed with `wininet.dll`.
 - The clock of the taskbar and Internet time can only be changed in mi-os: Windows has no functions for
   them. There, a button opens the page of Windows. In mi-os they are in the same registry values as in
   Windows, and `w32tm.exe` sets the time.
+- The page file can only be changed in mi-os, where it is in the same registry value as in Windows
+  (`PagingFiles`).
 - VPN, airplane mode, mobile hotspot and data usage per program are only in Windows. The network page has
   buttons there that open the pages of Windows, and also that of Wi-Fi: the one here is only for mi-os,
   although it only uses `wlanapi.dll`, because it has not been tested in Windows.
