@@ -29,7 +29,9 @@ mod taskbar;
 mod tree;
 mod typing;
 mod volume;
+mod wifi;
 mod window;
+mod wireless;
 mod zones;
 
 use native::Window;
@@ -46,6 +48,7 @@ pub enum Page {
     Numbers,
     Money,
     Network,
+    Wifi,
     Short,
     Long,
     Proxy,
@@ -65,13 +68,14 @@ pub enum Page {
 }
 
 impl Page {
-    const ALL: [Self; 21] = [
+    const ALL: [Self; 22] = [
         Self::Clock,
         Self::Region,
         Self::Numbers,
         Self::Money,
         Self::Languages,
         Self::Network,
+        Self::Wifi,
         Self::Short,
         Self::Long,
         Self::Proxy,
@@ -98,7 +102,7 @@ impl Page {
     fn parent(self) -> Option<Self> {
         match self {
             Self::Numbers | Self::Money => Some(Self::Region),
-            Self::Short | Self::Long | Self::Proxy => Some(Self::Network),
+            Self::Wifi | Self::Short | Self::Long | Self::Proxy => Some(Self::Network),
             Self::NewDevice => Some(Self::Bluetooth),
             Self::Night | Self::Tint => Some(Self::Display),
             Self::Programs => Some(Self::Sound),
@@ -118,12 +122,15 @@ impl Page {
 
     /// Those of this system. Windows only lets its own window change the night light and the tint:
     /// there, the page of the screen has the buttons that open it. It is the same with adding a
-    /// Bluetooth device.
+    /// Bluetooth device and with the wifi networks.
     fn shown() -> &'static [Self] {
         static SHOWN: OnceLock<Vec<Page>> = OnceLock::new();
         SHOWN.get_or_init(|| {
             let is_mi_os = system::is_mi_os();
-            let is_own = |page: &Self| matches!(page, Self::Night | Self::Tint | Self::NewDevice);
+            let is_own = |page: &Self| {
+                use Page::{NewDevice, Night, Tint, Wifi};
+                matches!(page, Night | Tint | NewDevice | Wifi)
+            };
             let is_shown = |page: &Self| is_mi_os || !is_own(page);
             Self::ALL.into_iter().filter(is_shown).collect()
         })
@@ -144,6 +151,7 @@ impl Page {
             Self::Numbers => "Números",
             Self::Money => "Moneda",
             Self::Network => "Red",
+            Self::Wifi => "Wi-Fi",
             Self::Short => "IPv4",
             Self::Long => "IPv6",
             Self::Proxy => "Proxy",
@@ -171,6 +179,7 @@ impl Page {
             Self::Numbers => '\u{E8EF}',
             Self::Money => '\u{E8C7}',
             Self::Network => '\u{E839}',
+            Self::Wifi => '\u{E701}',
             Self::Short | Self::Long => '\u{E968}',
             Self::Proxy => '\u{E774}',
             Self::Bluetooth => '\u{E702}',
@@ -202,6 +211,7 @@ impl Page {
             | "network-status"
             | "network-ethernet"
             | "network-advancedsettings" => Some(Self::Network),
+            "wifi" | "wi-fi" | "network-wifi" | "network-wifisettings" => Some(Self::Wifi),
             "ipv4" => Some(Self::Short),
             "ipv6" => Some(Self::Long),
             "proxy" | "network-proxy" => Some(Self::Proxy),
@@ -277,6 +287,7 @@ mod tests {
         assert_eq!(Page::parse("teclado"), Some(Page::Keyboard));
         assert_eq!(Page::parse("ms-settings:taskbar"), Some(Page::Taskbar));
         assert_eq!(Page::parse("ms-settings:bluetooth"), Some(Page::Bluetooth));
+        assert_eq!(Page::parse("ms-settings:network-wifi"), Some(Page::Wifi));
         assert_eq!(Page::parse("impresoras"), None);
     }
 }

@@ -4,7 +4,7 @@ use crate::native::*;
 use crate::tree::{Header, Notice, Tree};
 use crate::{
     CLASS, Page, TITLE, about, address, bar, bluetooth, cards, clock, devices, formats, languages,
-    netsh, proxy, region, screen, typing, volume,
+    netsh, proxy, region, screen, typing, volume, wifi, wireless,
 };
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -64,6 +64,7 @@ pub enum Content {
     Region(region::Region),
     Formats(formats::Formats),
     Network(cards::Page),
+    Wifi(wireless::Page),
     Address(address::Page),
     Proxy(proxy::Page),
     Bluetooth(devices::Page),
@@ -247,6 +248,13 @@ impl Builder<'_> {
         control
     }
 
+    /// The same, without what is written being seen.
+    pub fn password(&mut self, name: &str, id: u16) -> Window {
+        let control = self.field(name, id);
+        control.show_password(false);
+        control
+    }
+
     /// A name and a control that slides between those two ends.
     pub fn slider(&mut self, name: &str, (first, last): (i32, i32)) -> Slider {
         const NO_TICKS: u32 = 0x10;
@@ -375,7 +383,11 @@ impl App {
         self.page.set(page);
         self.tree.select(page.row());
         self.title.set_text(page.title());
-        self.content.take();
+        // What is being asked for stays. The others end before the new one starts.
+        let before = match self.content.take() {
+            Some(Content::Wifi(before)) if page == Page::Wifi => Some(before),
+            _ => None,
+        };
         self.tree.open_only(page.branch().row());
         self.is_sliding.set(false);
         for placed in self.placed.take() {
@@ -396,6 +408,7 @@ impl App {
             Page::Numbers => Content::Formats(formats::Formats::numbers(&mut builder)),
             Page::Money => Content::Formats(formats::Formats::money(&mut builder)),
             Page::Network => Content::Network(cards::Page::build(&mut builder)),
+            Page::Wifi => Content::Wifi(wireless::Page::build(&mut builder, before)),
             Page::Short => Content::Address(address::Page::build(&mut builder, false)),
             Page::Long => Content::Address(address::Page::build(&mut builder, true)),
             Page::Proxy => Content::Proxy(proxy::Page::build(&mut builder)),
@@ -574,6 +587,13 @@ impl App {
                 page.command(self.window, id, notice);
                 false
             }
+            Some(Content::Wifi(page)) => {
+                // Later: this one is still in use.
+                if page.command(self.window, id, notice) {
+                    self.window.post(wm::SHOW_PAGE, Page::Wifi.row(), 0);
+                }
+                false
+            }
             Some(Content::Proxy(page)) => {
                 page.command(self.window, id, notice);
                 false
@@ -635,6 +655,7 @@ impl App {
             // Windows has many ways of saying that the network has changed. Looking is enough.
             Some(Content::Network(page)) => page.refresh(),
             Some(Content::Address(page)) => page.refresh(),
+            Some(Content::Wifi(page)) => is_outdated = page.refresh(),
             // The devices are turned on and off when they like.
             Some(Content::Bluetooth(page)) => is_outdated = page.refresh(),
             Some(Content::NewDevice(page)) => is_outdated = page.refresh(),
@@ -711,6 +732,17 @@ impl App {
         }
     }
 
+    /// Something about wifi has started or has ended.
+    fn wifi_changed(&self) {
+        let problem = wifi::take_problem();
+        if self.page.get() == Page::Wifi {
+            self.tick();
+        }
+        if let Some(problem) = problem {
+            self.window.error(&problem);
+        }
+    }
+
     /// Something of the system has changed, here or in another program.
     fn refresh(&self) {
         if self.waiting.get() != Waiting::Nothing {
@@ -730,6 +762,7 @@ impl App {
             // The network, the screen, the sound and the keyboard are looked at every second.
             Some(
                 Content::Network(_)
+                | Content::Wifi(_)
                 | Content::Address(_)
                 | Content::Bluetooth(_)
                 | Content::NewDevice(_)
@@ -936,6 +969,7 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
         }
         wm::NETWORK_DONE => app.network_done(),
         wm::BLUETOOTH => app.bluetooth_changed(),
+        wm::WIFI => app.wifi_changed(),
         wm::SHOW_PAGE => {
             if let Some(&page) = Page::shown().get(w) {
                 app.show(page);

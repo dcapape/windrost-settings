@@ -16,6 +16,7 @@ system that runs Windows programs. Its interface is in Spanish.
 | Región → Números | Decimal and thousands separators, digits, groups, negative numbers, lists and measures | `números` |
 | Región → Moneda | Symbol, position, separators and digits of the amounts of money | `moneda` |
 | Red | Each network card: state, addresses, DNS servers and data. Turning it off and on, changing its name and asking for the address again. It can be copied as text | `red` |
+| Red → Wi-Fi | Only in mi-os: turning it on and off, the networks around and those that are known, going into them, also into the hidden ones, and forgetting them | `wifi` |
 | Red → IPv4 | Address, mask, gateway and DNS servers, automatic or chosen | `ipv4` |
 | Red → IPv6 | The same, with IPv6 | `ipv6` |
 | Red → Proxy | Proxy server and its exceptions; on Windows, also automatic detection and the script | `proxy` |
@@ -54,8 +55,9 @@ proxy belongs to the user and is changed with `wininet.dll`.
 - The clock of the taskbar and Internet time can only be changed in mi-os: Windows has no functions for
   them. There, a button opens the page of Windows. In mi-os they are in the same registry values as in
   Windows, and `w32tm.exe` sets the time.
-- Wi-Fi, VPN, airplane mode, mobile hotspot and data usage per program are only in Windows. The network
-  page has buttons there that open the pages of Windows.
+- VPN, airplane mode, mobile hotspot and data usage per program are only in Windows. The network page has
+  buttons there that open the pages of Windows, and also that of Wi-Fi: the one here is only for mi-os,
+  although it only uses `wlanapi.dll`, because it has not been tested in Windows.
 - Several addresses on a card, WINS, metrics and sharing are not included. A card that has several IPv4
   addresses is left with one if its address is changed here.
 - Bluetooth can only be turned on in mi-os: Windows has no functions for it, nor for connecting a device.

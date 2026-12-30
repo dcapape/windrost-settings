@@ -281,6 +281,8 @@ pub mod wm {
     pub const NETWORK_DONE: u32 = 0x8003;
     /// Own: something about Bluetooth has started, has ended or is being asked.
     pub const BLUETOOTH: u32 = 0x8004;
+    /// Own: the same about wifi.
+    pub const WIFI: u32 = 0x8005;
 }
 
 pub mod ws {
@@ -579,6 +581,14 @@ impl Window {
 
     pub fn focus(self) {
         unsafe { SetFocus(self.0) };
+    }
+
+    /// Of a field, whether what is written is seen, or only a dot for each letter.
+    pub fn show_password(self, is_visible: bool) {
+        const SET_PASSWORD_LETTER: u32 = 0xCC;
+        const DOT: usize = 0x25CF;
+        self.send(SET_PASSWORD_LETTER, if is_visible { 0 } else { DOT }, 0);
+        self.repaint();
     }
 
     /// If it had the focus, it goes to the control before it: a disabled one would keep the keys.
