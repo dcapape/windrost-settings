@@ -3,8 +3,8 @@
 use crate::native::*;
 use crate::tree::{Header, Notice, Tree};
 use crate::{
-    CLASS, Page, TITLE, about, address, bar, cards, clock, formats, languages, netsh, proxy,
-    region, screen, typing, volume,
+    CLASS, Page, TITLE, about, address, bar, bluetooth, cards, clock, devices, formats, languages,
+    netsh, proxy, region, screen, typing, volume,
 };
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -66,6 +66,8 @@ pub enum Content {
     Network(cards::Page),
     Address(address::Page),
     Proxy(proxy::Page),
+    Bluetooth(devices::Page),
+    NewDevice(devices::NewDevice),
     Display(screen::Page),
     Night(screen::Night),
     Tint(screen::Tint),
@@ -127,6 +129,10 @@ impl Builder<'_> {
         self.dpi
     }
 
+    pub fn window(&self) -> Window {
+        self.window
+    }
+
     fn add(
         &mut self,
         (class, text, style, id): (&str, &str, u32, u16),
@@ -168,6 +174,29 @@ impl Builder<'_> {
         self.add(what, (VALUE, self.y), (Some(FIELD_WIDTH), ROW));
         self.y += ROW;
         self.button_beside(text, id)
+    }
+
+    /// The same with several, against the margin, from right to left.
+    pub fn row_with_buttons(
+        &mut self,
+        name: &str,
+        value: &str,
+        buttons: &[(&str, u16)],
+    ) -> Vec<Window> {
+        /// What there is for the value: the longest one is «Desconectando…».
+        const WIDTH: i32 = 110;
+        self.label(name);
+        let what = ("STATIC", value, TEXT_STYLE, id::TEXT);
+        self.add(what, (VALUE, self.y), (Some(WIDTH), ROW));
+        let mut x = VALUE + WIDTH + 8;
+        let mut added = Vec::new();
+        for &(text, id) in buttons {
+            let (button, width) = self.button_at(text, id, (x, self.y + 4));
+            added.push(button);
+            x += width + 8;
+        }
+        self.y += ROW;
+        added
     }
 
     /// A name and a drop-down list.
@@ -340,6 +369,7 @@ impl App {
     }
 
     fn show(&self, page: Page) {
+        let is_first = self.page.get() != page || self.content.borrow().is_none();
         // The focus cannot stay on something that is going to disappear.
         self.tree.window.focus();
         self.page.set(page);
@@ -369,6 +399,10 @@ impl App {
             Page::Short => Content::Address(address::Page::build(&mut builder, false)),
             Page::Long => Content::Address(address::Page::build(&mut builder, true)),
             Page::Proxy => Content::Proxy(proxy::Page::build(&mut builder)),
+            Page::Bluetooth => Content::Bluetooth(devices::Page::build(&mut builder)),
+            Page::NewDevice => {
+                Content::NewDevice(devices::NewDevice::build(&mut builder, is_first))
+            }
             Page::Display => Content::Display(screen::Page::build(&mut builder)),
             Page::Night => Content::Night(screen::Night::build(&mut builder)),
             Page::Tint => Content::Tint(screen::Tint::build(&mut builder)),
@@ -544,6 +578,17 @@ impl App {
                 page.command(self.window, id, notice);
                 false
             }
+            Some(Content::Bluetooth(page)) => {
+                // Later: this one is still in use.
+                if let Some(next) = page.command(self.window, id, notice) {
+                    self.window.post(wm::SHOW_PAGE, next.row(), 0);
+                }
+                false
+            }
+            Some(Content::NewDevice(page)) => {
+                page.command(self.window, id, notice);
+                false
+            }
             Some(Content::Display(page)) => page.command(self.window, id, notice),
             Some(Content::Night(page)) => page.command(id, notice),
             Some(Content::Tint(page)) => page.command(self.window, id, notice),
@@ -590,6 +635,9 @@ impl App {
             // Windows has many ways of saying that the network has changed. Looking is enough.
             Some(Content::Network(page)) => page.refresh(),
             Some(Content::Address(page)) => page.refresh(),
+            // The devices are turned on and off when they like.
+            Some(Content::Bluetooth(page)) => is_outdated = page.refresh(),
+            Some(Content::NewDevice(page)) => is_outdated = page.refresh(),
             // Those of the screen are also changed by other programs and by the time of day.
             Some(Content::Display(page)) if !self.is_sliding.get() => is_outdated = page.refresh(),
             Some(Content::Night(page)) if !self.is_sliding.get() => page.refresh(),
@@ -649,6 +697,20 @@ impl App {
         }
     }
 
+    /// Something about Bluetooth has started, has ended or is being asked.
+    fn bluetooth_changed(&self) {
+        let result = bluetooth::take_result();
+        let is_new = self.page.get() == Page::NewDevice;
+        match &result {
+            // It is with the others now.
+            Some(Ok(bluetooth::Work::Pair)) if is_new => self.show(Page::Bluetooth),
+            _ => self.tick(),
+        }
+        if let Some(Err(problem)) = result {
+            self.window.error(&problem);
+        }
+    }
+
     /// Something of the system has changed, here or in another program.
     fn refresh(&self) {
         if self.waiting.get() != Waiting::Nothing {
@@ -669,6 +731,8 @@ impl App {
             Some(
                 Content::Network(_)
                 | Content::Address(_)
+                | Content::Bluetooth(_)
+                | Content::NewDevice(_)
                 | Content::Display(_)
                 | Content::Night(_)
                 | Content::Tint(_)
@@ -871,6 +935,7 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
             }
         }
         wm::NETWORK_DONE => app.network_done(),
+        wm::BLUETOOTH => app.bluetooth_changed(),
         wm::SHOW_PAGE => {
             if let Some(&page) = Page::shown().get(w) {
                 app.show(page);

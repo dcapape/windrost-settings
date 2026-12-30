@@ -90,10 +90,11 @@ const ALL_LISTS: [List; 6] = [
 const PLACES_AT_A_SIDE: [&str; 2] = ["Arriba", "En el centro"];
 
 /// The boxes: their name, their text, where they are kept and whether they start checked.
-const ALL_BOXES: [(&str, &str, Place, bool); 4] = [
+const ALL_BOXES: [(&str, &str, Place, bool); 5] = [
     ("Ocultarla", "Cuando no se usa", own("AutoHide"), false),
     ("Mostrar", "Red", own("ShowNetwork"), true),
     ("", "Volumen", own("ShowVolume"), true),
+    ("", "Bluetooth, si hay", own("ShowBluetooth"), true),
     (
         "",
         "Flecha de los iconos ocultos",

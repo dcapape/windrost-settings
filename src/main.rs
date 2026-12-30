@@ -7,8 +7,10 @@
 mod about;
 mod address;
 mod bar;
+mod bluetooth;
 mod cards;
 mod clock;
+mod devices;
 mod display;
 mod formats;
 mod keyboard;
@@ -47,6 +49,8 @@ pub enum Page {
     Short,
     Long,
     Proxy,
+    Bluetooth,
+    NewDevice,
     Display,
     Night,
     Tint,
@@ -61,7 +65,7 @@ pub enum Page {
 }
 
 impl Page {
-    const ALL: [Self; 19] = [
+    const ALL: [Self; 21] = [
         Self::Clock,
         Self::Region,
         Self::Numbers,
@@ -71,6 +75,8 @@ impl Page {
         Self::Short,
         Self::Long,
         Self::Proxy,
+        Self::Bluetooth,
+        Self::NewDevice,
         Self::Display,
         Self::Night,
         Self::Tint,
@@ -93,12 +99,14 @@ impl Page {
         match self {
             Self::Numbers | Self::Money => Some(Self::Region),
             Self::Short | Self::Long | Self::Proxy => Some(Self::Network),
+            Self::NewDevice => Some(Self::Bluetooth),
             Self::Night | Self::Tint => Some(Self::Display),
             Self::Programs => Some(Self::Sound),
             Self::Layouts | Self::Aids => Some(Self::Keyboard),
             Self::Clock
             | Self::Region
             | Self::Network
+            | Self::Bluetooth
             | Self::Display
             | Self::Taskbar
             | Self::Sound
@@ -109,12 +117,14 @@ impl Page {
     }
 
     /// Those of this system. Windows only lets its own window change the night light and the tint:
-    /// there, the page of the screen has the buttons that open it.
+    /// there, the page of the screen has the buttons that open it. It is the same with adding a
+    /// Bluetooth device.
     fn shown() -> &'static [Self] {
         static SHOWN: OnceLock<Vec<Page>> = OnceLock::new();
         SHOWN.get_or_init(|| {
             let is_mi_os = system::is_mi_os();
-            let is_shown = |page: &Self| is_mi_os || !matches!(page, Self::Night | Self::Tint);
+            let is_own = |page: &Self| matches!(page, Self::Night | Self::Tint | Self::NewDevice);
+            let is_shown = |page: &Self| is_mi_os || !is_own(page);
             Self::ALL.into_iter().filter(is_shown).collect()
         })
     }
@@ -137,6 +147,8 @@ impl Page {
             Self::Short => "IPv4",
             Self::Long => "IPv6",
             Self::Proxy => "Proxy",
+            Self::Bluetooth => "Bluetooth",
+            Self::NewDevice => "Agregar dispositivo",
             Self::Display => "Pantalla",
             Self::Night => "Luz nocturna",
             Self::Tint => "Tono",
@@ -161,6 +173,8 @@ impl Page {
             Self::Network => '\u{E839}',
             Self::Short | Self::Long => '\u{E968}',
             Self::Proxy => '\u{E774}',
+            Self::Bluetooth => '\u{E702}',
+            Self::NewDevice => '\u{E710}',
             Self::Display => '\u{E7F4}',
             Self::Night => '\u{E708}',
             Self::Tint => '\u{E790}',
@@ -191,6 +205,8 @@ impl Page {
             "ipv4" => Some(Self::Short),
             "ipv6" => Some(Self::Long),
             "proxy" | "network-proxy" => Some(Self::Proxy),
+            "bluetooth" | "connecteddevices" => Some(Self::Bluetooth),
+            "agregar" => Some(Self::NewDevice),
             "pantalla"
             | "display"
             | "display-advanced"
@@ -260,6 +276,7 @@ mod tests {
         assert_eq!(Page::parse("ms-settings:nightlight"), Some(Page::Night));
         assert_eq!(Page::parse("teclado"), Some(Page::Keyboard));
         assert_eq!(Page::parse("ms-settings:taskbar"), Some(Page::Taskbar));
+        assert_eq!(Page::parse("ms-settings:bluetooth"), Some(Page::Bluetooth));
         assert_eq!(Page::parse("impresoras"), None);
     }
 }

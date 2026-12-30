@@ -19,6 +19,8 @@ system that runs Windows programs. Its interface is in Spanish.
 | Red → IPv4 | Address, mask, gateway and DNS servers, automatic or chosen | `ipv4` |
 | Red → IPv6 | The same, with IPv6 | `ipv6` |
 | Red → Proxy | Proxy server and its exceptions; on Windows, also automatic detection and the script | `proxy` |
+| Bluetooth | The paired devices, by groups, and removing them. In mi-os, also turning it on and off, and connecting and disconnecting each device | `bluetooth` |
+| Bluetooth → Agregar dispositivo | Only in mi-os: the devices around, and pairing with them | `agregar` |
 | Pantalla | Resolution, orientation and refresh rate of each screen, which go back by themselves unless they are confirmed, and the brightness | `pantalla` |
 | Pantalla → Luz nocturna | Only in mi-os: how warm it is, and its hours | `luz` |
 | Pantalla → Tono | Only in mi-os: a tint for the whole screen | `tono` |
@@ -56,6 +58,9 @@ proxy belongs to the user and is changed with `wininet.dll`.
   page has buttons there that open the pages of Windows.
 - Several addresses on a card, WINS, metrics and sharing are not included. A card that has several IPv4
   addresses is left with one if its address is changed here.
+- Bluetooth can only be turned on in mi-os: Windows has no functions for it, nor for connecting a device.
+  Adding devices is also left to Windows, which has the drivers of each one. There, a button opens its
+  page, and devices of low energy are not listed.
 - Night light, scale, HDR, color filters, graphics of each program and mono sound have no public functions
   in Windows. The pages of the screen and the sound have buttons there that open those of Windows.
 - The brightness is that of the panel of a laptop. That of other screens is not included.

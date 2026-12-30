@@ -279,6 +279,8 @@ pub mod wm {
     pub const CHOSEN: u32 = 0x8002;
     /// Own: what was being changed in the network has ended.
     pub const NETWORK_DONE: u32 = 0x8003;
+    /// Own: something about Bluetooth has started, has ended or is being asked.
+    pub const BLUETOOTH: u32 = 0x8004;
 }
 
 pub mod ws {
@@ -315,6 +317,14 @@ pub fn find_function(name: &CStr) -> Option<*const c_void> {
         GetProcAddress(module, name.as_ptr())
     };
     (!address.is_null()).then_some(address)
+}
+
+/// # Safety
+///
+/// It is a handle of the kernel that nobody else uses.
+pub unsafe fn close(handle: usize) {
+    // SAFETY: the caller guarantees it.
+    unsafe { CloseHandle(handle) };
 }
 
 /// A function of a DLL of the system, which is loaded if it was not there. This way, what only one
