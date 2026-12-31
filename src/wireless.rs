@@ -162,7 +162,11 @@ impl Page {
             next: RefCell::new(asking.clone()),
         };
         if power == Power::Missing {
-            builder.note("No hay ninguna tarjeta wifi.");
+            builder.empty(
+                crate::Page::Wifi.icon(),
+                "No hay ninguna tarjeta wifi",
+                "Las redes disponibles aparecerán al conectar una.",
+            );
             return page;
         }
         let is_on = builder.switch("Wi-Fi", IS_ON, "Activado");

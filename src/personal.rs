@@ -120,7 +120,7 @@ fn swatches(colors: &[(&str, u32)], color: u32) -> (Vec<Tile>, usize) {
 }
 
 /// A grid of colors, with the name of the chosen one above.
-struct Swatches {
+pub struct Swatches {
     name: Window,
     grid: Rc<Grid>,
     colors: &'static [(&'static str, u32)],
@@ -128,7 +128,7 @@ struct Swatches {
 }
 
 impl Swatches {
-    fn build(
+    pub fn build(
         builder: &mut Builder,
         name: &str,
         id: u16,
@@ -142,7 +142,7 @@ impl Swatches {
         }
     }
 
-    fn show(&self, color: u32) {
+    pub fn show(&self, color: u32) {
         let (tiles, at) = swatches(self.colors, color);
         self.name.set_text(&tiles[at].name);
         self.shown.set(color);
@@ -150,7 +150,7 @@ impl Swatches {
     }
 
     /// The color that has just been chosen, if it is not the one that was shown.
-    fn chosen(&self) -> Option<u32> {
+    pub fn chosen(&self) -> Option<u32> {
         let (_, color) = self.colors.get(self.grid.chosen()?)?;
         Some(*color).filter(|&color| color != self.shown.get())
     }

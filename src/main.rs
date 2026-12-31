@@ -12,6 +12,7 @@ mod cards;
 mod clock;
 mod devices;
 mod display;
+mod drawing;
 mod formats;
 mod grid;
 mod keyboard;

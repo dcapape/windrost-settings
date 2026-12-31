@@ -156,6 +156,7 @@ pub struct Region {
 
 impl Region {
     pub fn build(builder: &mut Builder) -> Self {
+        let example = Formats::example(builder);
         let country = List::new(builder.choice("País o región", COUNTRY), countries());
         // SAFETY: it is the type of that function.
         let set = find_function(c"MiosSetUserLocale")
@@ -169,7 +170,7 @@ impl Region {
             Some(_) => None,
             None => Some(builder.row(NAME, "")),
         };
-        let formats = Formats::dates(builder);
+        let formats = Formats::dates(builder, example);
         if shown.is_some() {
             builder.button("Más opciones en Windows", MORE);
         }

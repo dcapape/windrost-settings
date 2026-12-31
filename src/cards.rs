@@ -54,23 +54,31 @@ impl Page {
         let is_on = builder.switch("Uso", IS_ON, "Habilitado");
         let name = builder.field("Nombre", NAME);
         let rename = builder.button_beside("Cambiar nombre", RENAME);
+        builder.heading("Direcciones");
+        let short = builder.row("Dirección IPv4", "");
+        let long = builder.lines("Direcciones IPv6");
+        let gateway = builder.lines("Puerta de enlace");
+        let dns = builder.lines("Servidores DNS");
+        let renew = builder.button("Renovar dirección", RENEW);
+        builder.heading("Detalles");
+        let mac = builder.row("Dirección física", "");
+        let description = builder.row("Descripción", "");
+        let traffic = builder.row("Datos", "");
+        builder.button("Copiar", COPY);
         let page = Self {
             cards,
             state,
             is_on,
             name,
             rename,
-            short: builder.row("Dirección IPv4", ""),
-            long: builder.lines("Direcciones IPv6"),
-            gateway: builder.lines("Puerta de enlace"),
-            dns: builder.lines("Servidores DNS"),
-            mac: builder.row("Dirección física", ""),
-            description: builder.row("Descripción", ""),
-            traffic: builder.row("Datos", ""),
-            renew: {
-                let buttons = [("Copiar", COPY), ("Renovar dirección", RENEW)];
-                builder.buttons(&buttons)[1]
-            },
+            short,
+            long,
+            gateway,
+            dns,
+            mac,
+            description,
+            traffic,
+            renew,
             shown: RefCell::default(),
             is_dirty: Cell::new(false),
             is_filling: Cell::new(false),

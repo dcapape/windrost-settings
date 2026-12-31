@@ -21,6 +21,14 @@ unsafe extern "system" {
         flags: u32,
         list: *mut c_void,
     ) -> i32;
+    fn GetCurrencyFormatEx(
+        locale: *const u16,
+        flags: u32,
+        value: *const u16,
+        format: *const c_void,
+        target: *mut u16,
+        size: i32,
+    ) -> i32;
     fn GetDateFormatEx(
         locale: *const u16,
         flags: u32,
@@ -31,6 +39,14 @@ unsafe extern "system" {
         calendar: *const u16,
     ) -> i32;
     fn GetLocaleInfoEx(locale: *const u16, kind: u32, target: *mut u16, size: i32) -> i32;
+    fn GetNumberFormatEx(
+        locale: *const u16,
+        flags: u32,
+        value: *const u16,
+        format: *const c_void,
+        target: *mut u16,
+        size: i32,
+    ) -> i32;
     fn GetTimeFormatEx(
         locale: *const u16,
         flags: u32,
@@ -457,6 +473,23 @@ pub fn write_moment(moment: &SystemTime) -> String {
     format!("{date}, {time}")
 }
 
+/// Both functions that write amounts are alike.
+type Write =
+    unsafe extern "system" fn(*const u16, u32, *const u16, *const c_void, *mut u16, i32) -> i32;
+
+/// An amount above zero and the same one below, with the formats of the user.
+fn write_amounts(write: Write) -> String {
+    let amounts = ["1234567.89", "-1234567.89"].map(|amount| {
+        let (amount, mut text) = (wide(amount), [0; 256]);
+        let (room, size) = (text.as_mut_ptr(), text.len() as i32);
+        // SAFETY: the amount ends in a null and the room is given. Without a format it is that of the
+        // user.
+        unsafe { write(null(), 0, amount.as_ptr(), null(), room, size) };
+        until_null(&text)
+    });
+    amounts.join("      ")
+}
+
 fn show_date(format: &str) -> String {
     write_date(&example(), format)
 }
@@ -577,24 +610,52 @@ impl Row {
     }
 }
 
+/// How everything that is chosen in the page is seen together.
+pub struct Example {
+    control: Window,
+    write: fn() -> String,
+}
+
+impl Example {
+    fn build(builder: &mut Builder, write: fn() -> String) -> Self {
+        let control = builder.example();
+        Self { control, write }
+    }
+
+    fn refresh(&self) {
+        let text = (self.write)();
+        if self.control.text() != text {
+            self.control.set_text(&text);
+        }
+    }
+}
+
 pub struct Formats {
+    example: Example,
     rows: Vec<Row>,
 }
 
 impl Formats {
-    pub fn dates(builder: &mut Builder) -> Self {
-        Self::build(builder, &DATES)
+    /// The one of the dates, which goes before what else its page has.
+    pub fn example(builder: &mut Builder) -> Example {
+        Example::build(builder, || write_moment(&example()))
+    }
+
+    pub fn dates(builder: &mut Builder, example: Example) -> Self {
+        Self::build(builder, &DATES, example)
     }
 
     pub fn numbers(builder: &mut Builder) -> Self {
-        Self::build(builder, &NUMBERS)
+        let example = Example::build(builder, || write_amounts(GetNumberFormatEx));
+        Self::build(builder, &NUMBERS, example)
     }
 
     pub fn money(builder: &mut Builder) -> Self {
-        Self::build(builder, &MONEY)
+        let example = Example::build(builder, || write_amounts(GetCurrencyFormatEx));
+        Self::build(builder, &MONEY, example)
     }
 
-    fn build(builder: &mut Builder, settings: &'static [Setting]) -> Self {
+    fn build(builder: &mut Builder, settings: &'static [Setting], example: Example) -> Self {
         let rows = settings.iter().zip(FIRST..).map(|(setting, id)| Row {
             setting,
             control: builder.choice(setting.name, id),
@@ -602,6 +663,7 @@ impl Formats {
             index: 0,
         });
         let mut formats = Self {
+            example,
             rows: rows.collect(),
         };
         formats.refresh();
@@ -609,6 +671,7 @@ impl Formats {
     }
 
     pub fn refresh(&mut self) {
+        self.example.refresh();
         self.rows.iter_mut().for_each(Row::refresh);
     }
 

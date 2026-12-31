@@ -111,8 +111,19 @@ pub struct SystemTime {
     pub milliseconds: u16,
 }
 
+/// `PAINTSTRUCT`.
+#[repr(C)]
+#[derive(Default)]
+struct Paint {
+    context: usize,
+    erase: i32,
+    area: Rect,
+    rest: [i32; 10],
+}
+
 #[link(name = "user32", kind = "raw-dylib")]
 unsafe extern "system" {
+    fn BeginPaint(window: usize, paint: *mut Paint) -> usize;
     fn CloseClipboard() -> i32;
     fn CreateIconIndirect(information: *const IconInformation) -> usize;
     fn CreateWindowExW(
@@ -147,6 +158,7 @@ unsafe extern "system" {
     ) -> i32;
     fn DrawTextW(context: usize, text: *const u16, size: i32, area: *mut Rect, flags: u32) -> i32;
     fn EmptyClipboard() -> i32;
+    fn EndPaint(window: usize, paint: *const Paint) -> i32;
     fn EnableWindow(window: usize, enabled: i32) -> i32;
     fn FillRect(context: usize, area: *const Rect, brush: usize) -> i32;
     fn FindWindowW(class: *const u16, title: *const u16) -> usize;
@@ -162,6 +174,7 @@ unsafe extern "system" {
     fn GetScrollInfo(window: usize, bar: i32, target: *mut Scroll) -> i32;
     fn GetSysColor(index: i32) -> u32;
     fn GetSysColorBrush(index: i32) -> usize;
+    fn GetWindowLongW(window: usize, which: i32) -> i32;
     fn GetWindowRect(window: usize, area: *mut Rect) -> i32;
     fn GetWindowTextLengthW(window: usize) -> i32;
     fn GetWindowTextW(window: usize, text: *mut u16, size: i32) -> i32;
@@ -338,6 +351,7 @@ pub mod wm {
 pub mod ws {
     pub const CHILD: u32 = 0x4000_0000;
     pub const VISIBLE: u32 = 0x1000_0000;
+    pub const DISABLED: u32 = 0x0800_0000;
     pub const CLIP_CHILDREN: u32 = 0x0200_0000;
     pub const OVERLAPPED: u32 = 0x00CF_0000;
     pub const VSCROLL: u32 = 0x0020_0000;
@@ -516,12 +530,11 @@ pub struct Window(pub usize);
 // SAFETY of this block: the pointers are valid during each call, and a window number that is no
 // longer valid only makes the function fail.
 impl Window {
-    /// The main one, still hidden.
-    pub fn main(class: &str, title: &str, procedure: Procedure) -> Option<Self> {
+    /// A kind of window. If it is already there, it stays as it was.
+    pub fn register(class: &str, procedure: Procedure) {
         const ARROW: usize = 32512;
-        const DEFAULT: i32 = i32::MIN;
-        let (class, title) = (wide(class), wide(title));
-        let window = unsafe {
+        let class = wide(class);
+        unsafe {
             RegisterClassW(&Class {
                 style: 0,
                 procedure,
@@ -533,6 +546,15 @@ impl Window {
                 menu: null(),
                 name: class.as_ptr(),
             });
+        }
+    }
+
+    /// The main one, still hidden.
+    pub fn main(class: &str, title: &str, procedure: Procedure) -> Option<Self> {
+        const DEFAULT: i32 = i32::MIN;
+        Self::register(class, procedure);
+        let (class, title) = (wide(class), wide(title));
+        let window = unsafe {
             let style = ws::OVERLAPPED | ws::CLIP_CHILDREN;
             let (class, title) = (class.as_ptr(), title.as_ptr());
             let (at, size) = (DEFAULT, DEFAULT);
@@ -598,6 +620,28 @@ impl Window {
         let mut area = Rect::default();
         unsafe { GetWindowRect(self.0, &mut area) };
         area
+    }
+
+    fn has_style(self, style: u32) -> bool {
+        const STYLE: i32 = -16;
+        unsafe { GetWindowLongW(self.0, STYLE) as u32 & style != 0 }
+    }
+
+    /// Whether it is meant to be seen, even if the window it is in is not seen yet.
+    pub fn is_visible(self) -> bool {
+        self.has_style(ws::VISIBLE)
+    }
+
+    pub fn set_visible(self, is_visible: bool) {
+        const HIDE: i32 = 0;
+        const SHOW: i32 = 8;
+        if self.is_visible() != is_visible {
+            unsafe { ShowWindow(self.0, if is_visible { SHOW } else { HIDE }) };
+        }
+    }
+
+    pub fn is_enabled(self) -> bool {
+        !self.has_style(ws::DISABLED)
     }
 
     pub fn repaint(self) {
@@ -1057,6 +1101,17 @@ pub fn draw_text(context: usize, font: usize, text: &str, mut area: Rect, center
         let old = SelectObject(context, font);
         DrawTextW(context, text.as_ptr(), -1, &mut area, flags);
         SelectObject(context, old);
+    }
+}
+
+/// Answers the message that asks a window to paint itself.
+pub fn on_paint(window: Window, draw: impl FnOnce(usize)) {
+    let mut paint = Paint::default();
+    // SAFETY: the structure is that of these functions, and one goes with the other.
+    unsafe {
+        let context = BeginPaint(window.0, &mut paint);
+        draw(context);
+        EndPaint(window.0, &paint);
     }
 }
 

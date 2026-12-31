@@ -7,7 +7,6 @@ use crate::window::{Builder, Slider, cb};
 use std::cell::Cell;
 
 const TRY: u16 = 260;
-const DEFAULT: u16 = 261;
 const NEW: u16 = 262;
 const ADD: u16 = 263;
 const STICKY: u16 = 264;
@@ -17,8 +16,9 @@ const FILTER: u16 = 267;
 const TOGGLE: u16 = 268;
 /// The first of the buttons that open something of Windows.
 const LINKS: u16 = 270;
-/// The first of those that remove a layout.
-const REMOVE: u16 = 400;
+/// The first of those of each layout: those that make it the usual one, and those that remove it.
+const DEFAULT: u16 = 400;
+const REMOVE: u16 = 500;
 
 const IN_WINDOWS: [(&str, &str); 2] = [
     ("Escritura", "ms-settings:typing"),
@@ -115,12 +115,12 @@ impl Page {
 #[derive(Clone, Copy)]
 enum Asked {
     Add(Keyboard),
+    Prefer(Keyboard),
     Remove(Keyboard),
 }
 
 pub struct Layouts {
     enabled: Vec<Keyboard>,
-    default: Window,
     /// Those that are not used yet.
     others: Vec<Layout>,
     new: Window,
@@ -131,18 +131,16 @@ impl Layouts {
     pub fn build(builder: &mut Builder) -> Self {
         let mut others = Layout::all();
         let enabled = Keyboard::enabled();
-        for (id, &one) in (REMOVE..).zip(&enabled) {
+        for (id, &one) in (0..).zip(&enabled) {
             let name = name_of(&others, one);
-            let button = builder.row_with_button(&name, &one.language_name(), "Quitar", id);
+            let all = [("Predeterminar", DEFAULT + id), ("Quitar", REMOVE + id)];
+            let buttons = builder.row_of_list(&name, &one.language_name(), &all);
+            buttons[0].enable(id > 0);
             // There always has to be one.
-            button.enable(enabled.len() > 1);
+            buttons[1].enable(enabled.len() > 1);
         }
-        let default = builder.choice("Predeterminada", DEFAULT);
-        for &one in &enabled {
-            default.send_text(cb::ADD, &name_of(&others, one));
-        }
-        default.send(cb::SET_SELECTED, 0, 0);
         if enabled.len() > 1 {
+            builder.note("La primera de la lista es la predeterminada.");
             builder.note("Para cambiar de distribución: Alt + Mayús o Windows + Espacio.");
         }
         builder.heading("Añadir una distribución");
@@ -150,15 +148,13 @@ impl Layouts {
             let usual = Keyboard::usual(layout.id);
             !enabled.contains(&usual)
         });
-        let new = builder.choice("Distribución", NEW);
+        let new = builder.choice_with_button("Distribución", NEW, ("Añadir", ADD));
         for layout in &others {
             new.send_text(cb::ADD, &layout.name);
         }
-        builder.button("Añadir", ADD);
         link(builder);
         Self {
             enabled,
-            default,
             others,
             new,
             asked: Cell::new(None),
@@ -168,13 +164,12 @@ impl Layouts {
     /// Says whether they are no longer the ones that it shows.
     pub fn refresh(&self) -> bool {
         let is_open = |list: Window| list.send(cb::IS_OPEN, 0, 0) != 0;
-        !is_open(self.default) && !is_open(self.new) && Keyboard::enabled() != self.enabled
+        !is_open(self.new) && Keyboard::enabled() != self.enabled
     }
 
     /// Says whether there is something to apply.
     pub fn command(&self, window: Window, id: u16, notice: u16) -> bool {
         match id {
-            DEFAULT => return cb::has_chosen(notice),
             ADD if notice == 0 => {
                 let at = self.new.send(cb::GET_SELECTED, 0, 0) as usize;
                 let layout = self.others.get(at);
@@ -184,6 +179,10 @@ impl Layouts {
             REMOVE.. if notice == 0 => {
                 let one = self.enabled.get(usize::from(id - REMOVE));
                 self.asked.set(one.map(|&one| Asked::Remove(one)));
+            }
+            DEFAULT.. if notice == 0 => {
+                let one = self.enabled.get(usize::from(id - DEFAULT));
+                self.asked.set(one.map(|&one| Asked::Prefer(one)));
             }
             _ if notice == 0 => open_link(window, id),
             _ => {}
@@ -195,14 +194,8 @@ impl Layouts {
         match self.asked.take() {
             Some(Asked::Add(one)) => one.install(),
             Some(Asked::Remove(one)) => one.remove(),
-            None => {
-                let at = self.default.send(cb::GET_SELECTED, 0, 0) as usize;
-                let is_open = self.default.send(cb::IS_OPEN, 0, 0) != 0;
-                match self.enabled.get(at) {
-                    Some(one) if at > 0 && !is_open => one.set_default(),
-                    _ => Ok(()),
-                }
-            }
+            Some(Asked::Prefer(one)) => one.set_default(),
+            None => Ok(()),
         }
     }
 }

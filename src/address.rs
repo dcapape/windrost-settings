@@ -167,10 +167,14 @@ impl Page {
         self.how.enable(is_on);
         for control in [self.address, self.length, self.gateway] {
             control.enable(is_on && is_manual);
+            control.set_visible(is_manual);
         }
         // Without DHCP, nobody says whom to ask.
-        self.how_dns.enable(is_on && (self.is_long || !is_manual));
+        let is_choice = self.is_long || !is_manual;
+        self.how_dns.enable(is_on && is_choice);
+        self.how_dns.set_visible(is_choice);
         for control in self.dns {
+            control.set_visible(self.is_manual(self.how_dns));
             control.enable(is_on && self.is_manual(self.how_dns));
         }
         self.save.enable(is_on && self.is_dirty.get());

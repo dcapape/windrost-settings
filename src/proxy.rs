@@ -208,6 +208,8 @@ pub struct Page {
     port: Window,
     exceptions: Window,
     local: Window,
+    /// How the exceptions are written.
+    note: Window,
     save: Window,
     shown: RefCell<Option<Settings>>,
     is_dirty: Cell<bool>,
@@ -243,10 +245,9 @@ impl Page {
                 LOCAL,
                 "No usarlo para las direcciones locales",
             ),
-            save: {
-                builder.note("Las excepciones se separan con «;». Por ejemplo: *.casa;192.168.*");
-                builder.button("Guardar", SAVE)
-            },
+            note: builder
+                .explanation("Las excepciones se separan con «;». Por ejemplo: *.casa;192.168.*"),
+            save: builder.button("Guardar", SAVE),
             shown: RefCell::default(),
             is_dirty: Cell::new(false),
             is_filling: Cell::new(false),
@@ -287,9 +288,13 @@ impl Page {
         let is_on = is_checked(self.is_on);
         for control in [self.server, self.port, self.exceptions, self.local] {
             control.enable(is_on);
+            control.set_visible(is_on);
         }
+        self.note.set_visible(is_on);
         if let Some(automatic) = &self.automatic {
-            automatic.script.enable(is_checked(automatic.by_script));
+            let by_script = is_checked(automatic.by_script);
+            automatic.script.enable(by_script);
+            automatic.script.set_visible(by_script);
         }
         self.save.enable(self.is_dirty.get());
     }

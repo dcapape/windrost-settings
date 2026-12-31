@@ -20,7 +20,7 @@ machine with windrost.
 | Page | What it has | Opens with |
 |---|---|---|
 | Fecha y hora | Time zone and daylight saving time; in windrost, also the clock of the taskbar and Internet time | `hora` |
-| Región | Country, first day of the week, and how dates and times are written | `región` |
+| Región | Country, first day of the week, and how dates and times are written, with an example at the top | `región` |
 | Región → Números | Decimal and thousands separators, digits, groups, negative numbers, lists and measures | `números` |
 | Región → Moneda | Symbol, position, separators and digits of the amounts of money | `moneda` |
 | Red | Each network card: state, addresses, DNS servers and data. Turning it off and on, changing its name and asking for the address again. It can be copied as text | `red` |
@@ -29,20 +29,20 @@ machine with windrost.
 | Red → IPv6 | The same, with IPv6 | `ipv6` |
 | Red → Proxy | Proxy server and its exceptions; on Windows, also automatic detection and the script | `proxy` |
 | Bluetooth | The paired devices, by groups, and removing them. In windrost, also turning it on and off, and connecting and disconnecting each device | `bluetooth` |
-| Bluetooth → Agregar dispositivo | Only in windrost: the devices around, and pairing with them | `agregar` |
+| Bluetooth → Agregar dispositivo | Only in windrost: the devices around, and pairing with them. It is only in the tree if there is an adapter | `agregar` |
 | Pantalla | Resolution, orientation and refresh rate of each screen, which go back by themselves unless they are confirmed, and the brightness | `pantalla` |
 | Pantalla → Luz nocturna | Only in windrost: how warm it is, and its hours | `luz` |
-| Pantalla → Tono | Only in windrost: a tint for the whole screen | `tono` |
+| Pantalla → Tono | Only in windrost: a tint for the whole screen, from a grid of colors or any other | `tono` |
 | Personalización | Only in windrost: the themes, which keep the background, the colors and the pointer | `personalización` |
 | Personalización → Fondo | Only in windrost: a picture, a color or the pictures of a folder by turns | `fondo` |
 | Personalización → Colores | Only in windrost: light or dark, and the accent color | `colores` |
 | Personalización → Escritorio | Only in windrost: its icons, their size and their order, and the extensions of the files | `escritorio` |
 | Personalización → Inicio | Only in windrost: whether it shows what is playing | `inicio` |
 | Personalización → Puntero | Only in windrost: its size, its color and a file for each shape | `puntero` |
-| Personalización → Barra de tareas | In windrost: its position, alignment and size, the search, how windows are grouped, whether it hides and which icons it shows. In Windows, a button that opens its page | `barra` |
+| Personalización → Barra de tareas | In windrost: a drawing of how it looks, its position, alignment and size, the search, how windows are grouped, whether it hides and which icons it shows. In Windows, a button that opens its page | `barra` |
 | Sonido | Volume, balance and mute of the speakers, their format, the other devices and a test sound; the microphone too, if there is one. In windrost, also mono sound | `sonido` |
 | Sonido → Programas | The volume of the system and of each program that is using the sound, and a button that puts all of them back | `programas` |
-| Idioma | The languages in which programs show their texts, in order | `idioma` |
+| Idioma | The languages in which programs show their texts. In windrost, also adding them, removing them and putting them in order | `idioma` |
 | Teclado | Layout in use, how long a key takes to repeat and how fast it does, with a field to try it | `teclado` |
 | Teclado → Distribuciones | The layouts to type with: adding, removing and choosing the first one | `distribuciones` |
 | Teclado → Accesibilidad | Sticky keys, filter keys and a sound for the lock keys | `accesibilidad` |
@@ -61,6 +61,9 @@ computer without a network, so they have a **Guardar** button. So does the page 
 The switches, the grids of colors, pictures, themes and pointers, and the tree are the controls of the
 system: a check box, a list and a tree, of which the window only draws the look. The keyboard does the
 same in them as in any other program.
+
+What does not apply is not shown: the fields of an address, for example, appear when it is not the
+automatic one.
 
 The network is changed with `netsh` and `ipconfig`, on both systems, and only what is different. That
 needs an administrator: the window asks for permission when saving, and not before. The proxy belongs

@@ -15,6 +15,7 @@ const IN_WINDOWS: u16 = 216;
 /// The first of the buttons of the devices: two for each one.
 const DEVICES: u16 = 300;
 
+const NO_RADIO: &str = "No hay ningún adaptador de Bluetooth";
 const WINDOWS_PAGE: &str = "ms-settings:bluetooth";
 
 /// What is asked while pairing. The other device may have been the one that started.
@@ -110,9 +111,11 @@ impl Shown {
     }
 
     /// Says what is missing for there to be devices, if something is.
-    fn explain(&self, builder: &mut Builder, missing: &str) {
+    fn explain(&self, builder: &mut Builder, (title, text): (&str, &str)) {
         let text = match self.power {
-            Power::Missing => missing,
+            Power::Missing => {
+                return builder.empty(crate::Page::Bluetooth.icon(), title, text);
+            }
             Power::Starting => "Encendiendo…",
             Power::Broken => "El adaptador no responde.",
             Power::Off | Power::On => return,
@@ -168,8 +171,14 @@ impl Page {
         shown.explain(
             builder,
             match is_mi_os {
-                true => "No hay ningún adaptador de Bluetooth.",
-                false => "No hay ningún adaptador de Bluetooth, o está apagado.",
+                true => (
+                    NO_RADIO,
+                    "Los dispositivos disponibles aparecerán al conectar uno.",
+                ),
+                false => (
+                    "Bluetooth no está disponible",
+                    "No hay ningún adaptador, o está apagado.",
+                ),
             },
         );
         if shown.power == Power::On {
@@ -275,7 +284,7 @@ impl NewDevice {
             bluetooth::search(builder.window());
         }
         let shown = Shown::now(bluetooth::around);
-        let missing = "Para agregar un dispositivo hace falta un adaptador de Bluetooth.";
+        let missing = (NO_RADIO, "Es necesario para agregar dispositivos.");
         shown.explain(builder, missing);
         let mut asked = None;
         if let Some(question) = &shown.state.question {

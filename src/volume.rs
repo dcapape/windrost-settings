@@ -130,10 +130,17 @@ impl Page {
         let output = devices.as_ref().and_then(|all| all.usual(Flow::Output));
         let input = devices.as_ref().and_then(|all| all.usual(Flow::Input));
         let name = output.as_ref().and_then(Device::name);
-        builder.row(
-            "Salida",
-            name.as_deref().unwrap_or("No hay ningún dispositivo"),
-        );
+        match (&output, &input) {
+            (None, None) => builder.empty(
+                crate::Page::Sound.icon(),
+                "No hay ningún dispositivo de sonido",
+                "El volumen y las demás opciones aparecerán al conectar uno.",
+            ),
+            _ => {
+                let name = name.as_deref();
+                builder.row("Salida", name.unwrap_or("No hay ningún dispositivo"));
+            }
+        }
         let level = output.as_ref().and_then(|output| {
             let level = Level::build(builder, output, Flow::Output);
             if let Some((channels, bits, rate)) = output.format() {
@@ -270,7 +277,13 @@ impl Programs {
         let output = output.and_then(|output| Level::build(builder, &output, Flow::Output));
         let groups = grouped(devices.as_ref());
         if groups.is_empty() {
-            builder.note("Ningún programa está usando el sonido.");
+            builder.empty(
+                crate::Page::Programs.icon(),
+                "Ningún programa está usando el sonido",
+                "Los programas aparecen aquí mientras reproducen audio.",
+            );
+        } else {
+            builder.separate();
         }
         let shown = (PROGRAMS..).zip(groups).map(|(id, sessions)| {
             let volume = builder.slider(&sessions[0].name, (0, 100));

@@ -14,7 +14,7 @@ pub struct Colors {
 }
 
 /// A color between two, from 0, which is the first one, to 1.
-fn mix(one: u32, other: u32, how_much: f32) -> u32 {
+pub fn mix(one: u32, other: u32, how_much: f32) -> u32 {
     let part = |shift: u32| {
         let (one, other) = ((one >> shift & 0xFF) as f32, (other >> shift & 0xFF) as f32);
         ((one + (other - one) * how_much).round() as u32) << shift

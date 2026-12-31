@@ -3,6 +3,7 @@
 //! belongs to the whole computer, so changing it needs an administrator. In Windows it is only shown:
 //! a button opens the window that changes it.
 
+use crate::drawing::Usage;
 use crate::native::{Window, until_null};
 use crate::netsh;
 use crate::registry::{Place, Root};
@@ -203,19 +204,19 @@ struct Form {
 }
 
 pub struct Page {
-    memory: Window,
+    memory: Usage,
     files: Window,
     form: Option<Form>,
     shown: Cell<Option<Choice>>,
     is_dirty: Cell<bool>,
     is_filling: Cell<bool>,
     /// What was written the last time: with the same thing it is not painted again.
-    texts: RefCell<[String; 2]>,
+    text: RefCell<String>,
 }
 
 impl Page {
     pub fn build(builder: &mut Builder) -> Self {
-        let memory = builder.row("Memoria", "");
+        let memory = builder.usage("Memoria");
         builder.heading("Memoria virtual");
         let files = builder.lines("Archivo de paginación");
         let form = system::is_mi_os().then(|| {
@@ -245,24 +246,21 @@ impl Page {
             shown: Cell::new(None),
             is_dirty: Cell::new(false),
             is_filling: Cell::new(false),
-            texts: RefCell::default(),
+            text: RefCell::default(),
         };
         page.refresh();
         page
     }
 
     pub fn refresh(&self) {
-        let memory = system::memory().map(|(total, free)| {
-            let used = system::size(total - free);
-            format!("{}, {used} en uso", system::size(total))
-        });
-        let new = [memory.unwrap_or_default(), write_files(&files())];
-        let mut texts = self.texts.borrow_mut();
-        for ((control, old), new) in [self.memory, self.files].iter().zip(&mut *texts).zip(new) {
-            if *old != new {
-                control.set_text(&new);
-                *old = new;
-            }
+        let (total, free) = system::memory().unwrap_or_default();
+        let used = total - free;
+        let text = format!("{}, {} en uso", system::size(total), system::size(used));
+        self.memory.show(&text, used, total);
+        let new = write_files(&files());
+        if *self.text.borrow() != new {
+            self.files.set_text(&new);
+            self.text.replace(new);
         }
         let Some(form) = self.form.as_ref().filter(|_| !self.is_dirty.get()) else {
             return;
@@ -285,8 +283,10 @@ impl Page {
 
     fn enable(&self, form: &Form) {
         let is_custom = form.how.send(cb::GET_SELECTED, 0, 0) == 1;
-        form.smallest.enable(is_custom);
-        form.largest.enable(is_custom);
+        for size in [form.smallest, form.largest] {
+            size.enable(is_custom);
+            size.set_visible(is_custom);
+        }
         form.save.enable(self.is_dirty.get());
     }
 

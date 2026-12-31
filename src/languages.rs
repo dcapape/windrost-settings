@@ -8,12 +8,13 @@ use crate::window::{Builder, cb};
 use std::cell::Cell;
 use std::ptr::null_mut;
 
-const PREFERRED: u16 = 280;
 const NEW: u16 = 281;
 const ADD: u16 = 282;
 const IN_WINDOWS: u16 = 283;
-/// The first of the buttons that remove one.
-const REMOVE: u16 = 400;
+/// The first of the buttons of each language: those that raise it, lower it and remove it.
+const UP: u16 = 400;
+const DOWN: u16 = 500;
+const REMOVE: u16 = 600;
 
 const PAGE_OF_WINDOWS: &str = "ms-settings:regionlanguage";
 
@@ -63,6 +64,8 @@ fn prefer(names: &[String]) -> Result<(), String> {
 #[derive(Clone, Copy)]
 enum Asked {
     Add(usize),
+    /// It changes places with the next one.
+    Lower(usize),
     Remove(usize),
 }
 
@@ -70,7 +73,7 @@ pub struct Page {
     preferred: Vec<String>,
     /// Those that can be added, and only where they can.
     others: Vec<Named>,
-    lists: Option<[Window; 2]>,
+    new: Option<Window>,
     asked: Cell<Option<Asked>>,
 }
 
@@ -87,7 +90,7 @@ impl Page {
         let mut page = Self {
             preferred,
             others,
-            lists: None,
+            new: None,
             asked: Cell::new(None),
         };
         let place = |at: usize| match at {
@@ -102,47 +105,51 @@ impl Page {
             builder.button("Idiomas", IN_WINDOWS);
             return page;
         }
-        for ((at, id), shown) in (REMOVE..).enumerate().zip(&shown) {
-            let button = builder.row_with_button(&place(at), shown, "Quitar", id);
+        for ((at, id), name) in (0..).enumerate().zip(&shown) {
+            let all = [
+                ("Subir", UP + id),
+                ("Bajar", DOWN + id),
+                ("Quitar", REMOVE + id),
+            ];
+            let buttons = builder.row_of_list(&place(at), name, &all);
+            buttons[0].enable(at > 0);
+            buttons[1].enable(at + 1 < shown.len());
             // There always has to be one.
-            button.enable(shown.len() > 1 && page.preferred.len() > 1);
+            buttons[2].enable(shown.len() > 1);
         }
-        let first = builder.choice("Preferido", PREFERRED);
-        for shown in &shown {
-            first.send_text(cb::ADD, shown);
-        }
-        first.send(cb::SET_SELECTED, 0, 0);
         builder.note("Cada programa usa el primer idioma de la lista que admite.");
         builder.note("El cambio se aplica al volver a abrirlo.");
         builder.note("Las aplicaciones del sistema solo están disponibles en español.");
         builder.heading("Añadir un idioma");
-        let new = builder.choice("Nuevo", NEW);
+        let new = builder.choice_with_button("Nuevo", NEW, ("Añadir", ADD));
         for (_, shown) in &page.others {
             new.send_text(cb::ADD, shown);
         }
-        builder.button("Añadir", ADD);
-        page.lists = Some([first, new]);
+        page.new = Some(new);
         page
     }
 
     /// Says whether there is something to apply.
     pub fn command(&self, window: Window, id: u16, notice: u16) -> bool {
-        let Some([_, new]) = self.lists else {
+        let Some(new) = self.new else {
             if id == IN_WINDOWS && notice == 0 {
                 window.open(PAGE_OF_WINDOWS);
             }
             return false;
         };
         match id {
-            PREFERRED => return cb::has_chosen(notice),
             ADD if notice == 0 => {
                 let at = new.send(cb::GET_SELECTED, 0, 0) as usize;
                 self.asked
                     .set((at < self.others.len()).then_some(Asked::Add(at)));
             }
-            REMOVE.. if notice == 0 => {
-                let at = usize::from(id - REMOVE);
-                self.asked.set(Some(Asked::Remove(at)));
+            UP.. if notice == 0 => {
+                let of = |first: u16| usize::from(id - first);
+                self.asked.set(match id {
+                    REMOVE.. => Some(Asked::Remove(of(REMOVE))),
+                    DOWN.. => Some(Asked::Lower(of(DOWN))),
+                    _ => of(UP).checked_sub(1).map(Asked::Lower),
+                });
             }
             _ => {}
         }
@@ -151,30 +158,19 @@ impl Page {
 
     /// Says whether they are no longer the ones that it shows.
     pub fn refresh(&self) -> bool {
-        let lists = self.lists.iter().flatten();
-        let is_open = |list: &Window| list.send(cb::IS_OPEN, 0, 0) != 0;
-        !lists.into_iter().any(is_open) && preferred() != self.preferred
+        let is_open = |list: Window| list.send(cb::IS_OPEN, 0, 0) != 0;
+        !self.new.is_some_and(is_open) && preferred() != self.preferred
     }
 
     pub fn apply(&self) -> Result<(), String> {
-        let Some([first, _]) = self.lists else {
-            return Ok(());
-        };
         let mut names = self.preferred.clone();
         match self.asked.take() {
             Some(Asked::Add(at)) => names.push(self.others[at].0.clone()),
             Some(Asked::Remove(at)) if at < names.len() && names.len() > 1 => {
                 names.remove(at);
             }
-            Some(Asked::Remove(_)) => {}
-            None => {
-                let at = first.send(cb::GET_SELECTED, 0, 0) as usize;
-                let is_open = first.send(cb::IS_OPEN, 0, 0) != 0;
-                if !is_open && (1..names.len()).contains(&at) {
-                    let chosen = names.remove(at);
-                    names.insert(0, chosen);
-                }
-            }
+            Some(Asked::Lower(at)) if at + 1 < names.len() => names.swap(at, at + 1),
+            _ => {}
         }
         if names == self.preferred {
             return Ok(());

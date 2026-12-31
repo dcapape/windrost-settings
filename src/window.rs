@@ -1,5 +1,6 @@
 //! The window: the tree of pages on the left and the chosen one on the right.
 
+use crate::drawing::{self, Draw, Usage};
 use crate::grid::{self, Grid, Size, Told};
 use crate::native::*;
 use crate::shape::{Colors, Switch, rounded};
@@ -30,6 +31,8 @@ const VALUE: i32 = LABEL_WIDTH + 12;
 const FIELD_WIDTH: i32 = 220;
 const LINE: i32 = 16;
 const BUTTON_HEIGHT: i32 = 26;
+/// Of the narrowest one.
+const BUTTON_WIDTH: i32 = 90;
 const BUTTON_GAP: i32 = 12;
 
 mod id {
@@ -85,12 +88,6 @@ pub trait Custom {
     }
 }
 
-impl Placed {
-    fn grows(&self) -> bool {
-        matches!(self.kind, Placing::Lines | Placing::Grid(_))
-    }
-}
-
 /// What a page has inside.
 pub enum Content {
     Clock(clock::Clock),
@@ -128,7 +125,7 @@ struct Placed {
     kind: Placing,
 }
 
-/// What is special about a control. Those that grow move what is below.
+/// What is special about a control. Those that grow or are hidden move what is below.
 enum Placing {
     Normal,
     /// It is as tall as the lines it has.
@@ -137,6 +134,13 @@ enum Placing {
     Grid(Rc<Grid>),
     /// A check box that is drawn as a switch.
     Switch,
+    /// The name of the control that comes next. Without it, its row is not there.
+    Label,
+    /// An explanation, which can also not be there.
+    Note,
+    /// In the font of the titles.
+    Large,
+    Drawing,
 }
 
 /// A group of controls with a background, from where it starts to where it ends.
@@ -241,6 +245,80 @@ impl Builder<'_> {
         self.is_after_heading = false;
         let what = ("STATIC", name, TEXT_STYLE, id::LABEL);
         self.add(what, (0, self.y), (Some(LABEL_WIDTH), ROW));
+        self.is(Placing::Label);
+    }
+
+    /// Says what is special about the control that has just been added.
+    fn is(&mut self, kind: Placing) {
+        if let Some(placed) = self.placed.last_mut() {
+            placed.kind = kind;
+        }
+    }
+
+    /// Something that is only to be looked at.
+    pub fn drawing(&mut self, x: i32, width: Option<i32>, height: i32, draw: Draw) -> Window {
+        self.card.get_or_insert(self.y);
+        let control = drawing::new(self.window, draw);
+        self.placed.push(Placed {
+            control,
+            x,
+            y: self.y,
+            width,
+            height,
+            kind: Placing::Drawing,
+        });
+        self.y += height;
+        control
+    }
+
+    /// A name, a text and a bar below it with how much of that is used.
+    pub fn usage(&mut self, name: &str) -> Usage {
+        const HEIGHT: i32 = 6;
+        let text = self.row(name, "");
+        if let Some(placed) = self.placed.last_mut() {
+            // Shorter on both sides, so as not to cover the bar.
+            placed.y += 6;
+            placed.height -= 12;
+        }
+        let share = Rc::new(Cell::new(0));
+        self.y -= 5;
+        let bar = self.drawing(VALUE, None, HEIGHT, drawing::bar(share.clone()));
+        self.y += 9;
+        Usage { text, bar, share }
+    }
+
+    /// How what is chosen below is written, in a card of its own.
+    pub fn example(&mut self) -> Window {
+        const NAME: i32 = 24;
+        let what = ("STATIC", "Ejemplo", TEXT_STYLE, id::LABEL);
+        self.add(what, (0, self.y), (None, NAME));
+        self.y += NAME;
+        let what = ("STATIC", "", TEXT_STYLE, id::TEXT);
+        let control = self.add(what, (0, self.y), (None, ROW));
+        control.send(wm::SET_FONT, self.fonts.title, 0);
+        self.is(Placing::Large);
+        self.y += ROW;
+        self.separate();
+        control
+    }
+
+    /// Why there is nothing in the page, or in what is left of it.
+    pub fn empty(&mut self, icon: char, title: &str, text: &str) {
+        const ICON: i32 = 40;
+        const CENTERED: u32 = 0x1;
+        const LINE: i32 = 22;
+        self.separate();
+        // The card starts before the room above the icon.
+        self.card.get_or_insert(self.y);
+        self.y += 14;
+        self.drawing(0, None, ICON, drawing::icon(icon));
+        self.y += 10;
+        for (text, id) in [(title, id::TEXT), (text, id::LABEL)] {
+            let what = ("STATIC", text, TEXT_STYLE | CENTERED, id);
+            self.add(what, (0, self.y), (None, LINE));
+            self.y += LINE;
+        }
+        self.y += 12;
     }
 
     /// A name and what it is worth, which the page can change.
@@ -270,13 +348,28 @@ impl Builder<'_> {
     ) -> (Window, Vec<Window>) {
         /// What there is for the value: the longest one is «Desconectando…».
         const WIDTH: i32 = 110;
+        self.row_and_buttons((name, value), buttons, (WIDTH, BUTTON_WIDTH))
+    }
+
+    /// The same for the rows of a list that can be put in order: with more room for the value, and
+    /// less for the buttons.
+    pub fn row_of_list(&mut self, name: &str, value: &str, buttons: &[(&str, u16)]) -> Vec<Window> {
+        self.row_and_buttons((name, value), buttons, (170, 64)).1
+    }
+
+    fn row_and_buttons(
+        &mut self,
+        (name, value): (&str, &str),
+        buttons: &[(&str, u16)],
+        (room, smallest): (i32, i32),
+    ) -> (Window, Vec<Window>) {
         self.label(name);
         let what = ("STATIC", value, TEXT_STYLE, id::TEXT);
-        let value = self.add(what, (VALUE, self.y), (Some(WIDTH), ROW));
-        let mut x = VALUE + WIDTH + 8;
+        let value = self.add(what, (VALUE, self.y), (Some(room), ROW));
+        let mut x = VALUE + room + 8;
         let mut added = Vec::new();
         for &(text, id) in buttons {
-            let (button, width) = self.button_at(text, id, (x, self.y + 4));
+            let (button, width) = self.button_at(text, id, (x, self.y + 4), smallest);
             added.push(button);
             x += width + 8;
         }
@@ -294,6 +387,16 @@ impl Builder<'_> {
         let at = (VALUE, self.y + 5);
         let control = self.add(("COMBOBOX", "", style, id), at, (None, HEIGHT));
         self.y += ROW;
+        control
+    }
+
+    /// The same with a button next to it.
+    pub fn choice_with_button(&mut self, name: &str, id: u16, button: (&str, u16)) -> Window {
+        let control = self.choice(name, id);
+        if let Some(placed) = self.placed.last_mut() {
+            placed.width = Some(FIELD_WIDTH);
+        }
+        self.button_beside(button.0, button.1);
         control
     }
 
@@ -356,9 +459,7 @@ impl Builder<'_> {
         // The first one is at the height of the name.
         let at = (VALUE, self.y + (ROW - LINE) / 2);
         let control = self.add(("STATIC", "", STYLE, id::TEXT), at, (None, LINE));
-        if let Some(placed) = self.placed.last_mut() {
-            placed.kind = Placing::Lines;
-        }
+        self.is(Placing::Lines);
         self.y += ROW;
         control
     }
@@ -403,15 +504,23 @@ impl Builder<'_> {
 
     /// An explanation, in gray, below what has just been added.
     pub fn note(&mut self, text: &str) {
+        self.explanation(text);
+    }
+
+    /// The same, for when the page may hide it.
+    pub fn explanation(&mut self, text: &str) -> Window {
         const HEIGHT: i32 = 20;
         // Several in a row are read as one paragraph.
         if self.note_end == Some(self.y) {
             self.y -= ROW - HEIGHT;
         }
         let at = (0, self.y + (ROW - HEIGHT) / 2);
-        self.add(("STATIC", text, TEXT_STYLE, id::LABEL), at, (None, HEIGHT));
+        let what = ("STATIC", text, TEXT_STYLE, id::LABEL);
+        let control = self.add(what, at, (None, HEIGHT));
+        self.is(Placing::Note);
         self.y += ROW;
         self.note_end = Some(self.y);
+        control
     }
 
     /// The name of what comes next.
@@ -428,10 +537,10 @@ impl Builder<'_> {
         self.is_after_heading = true;
     }
 
-    fn button_at(&mut self, text: &str, id: u16, at: (i32, i32)) -> (Window, i32) {
+    fn button_at(&mut self, text: &str, id: u16, at: (i32, i32), smallest: i32) -> (Window, i32) {
         /// The letters are not all as wide, but there is room to spare.
         const LETTER: i32 = 7;
-        let width = 90.max(24 + LETTER * text.chars().count() as i32);
+        let width = smallest.max(24 + LETTER * text.chars().count() as i32);
         let what = ("BUTTON", text, ws::TAB_STOP, id);
         (self.add(what, at, (Some(width), BUTTON_HEIGHT)), width)
     }
@@ -439,7 +548,7 @@ impl Builder<'_> {
     /// Next to the field that has just been added.
     pub fn button_beside(&mut self, text: &str, id: u16) -> Window {
         let at = (VALUE + FIELD_WIDTH + 8, self.y - ROW + 4);
-        self.button_at(text, id, at).0
+        self.button_at(text, id, at, BUTTON_WIDTH).0
     }
 
     /// One next to another.
@@ -450,7 +559,7 @@ impl Builder<'_> {
         let mut x = 0;
         let mut added = Vec::new();
         for &(text, id) in all {
-            let (control, width) = self.button_at(text, id, (x, y));
+            let (control, width) = self.button_at(text, id, (x, y), BUTTON_WIDTH);
             added.push(control);
             x += width + 8;
         }
@@ -484,6 +593,7 @@ struct App {
     tree: Tree,
     title: Window,
     page: Cell<Page>,
+    has_radio: Cell<bool>,
     content: RefCell<Option<Content>>,
     waiting: Cell<Waiting>,
     /// A slider is being dragged: the page cannot be changed under it.
@@ -491,7 +601,7 @@ struct App {
     placed: RefCell<Vec<Placed>>,
     /// How much the page takes up, and how much of it has been left above.
     height: Cell<i32>,
-    /// How much each control that grows takes up now.
+    /// How much more, or less, each control takes up now.
     more: RefCell<Vec<i32>>,
     cards: RefCell<Vec<Card>>,
     scroll: Cell<i32>,
@@ -517,7 +627,7 @@ impl App {
         // The focus cannot stay on something that is going to disappear.
         self.tree.window.focus();
         self.page.set(page);
-        if !self.tree.has(page.row()) {
+        if !self.tree.has(page.row()) && self.is_searching() {
             // What is written does not find it.
             self.search.set_text("");
         }
@@ -611,7 +721,9 @@ impl App {
         };
         let placed = self.placed.borrow();
         let same = placed.iter().map(|placed| placed.control);
-        let same = same.into_iter().find(|control| control.id() == id);
+        let same = same
+            .into_iter()
+            .find(|control| control.id() == id && control.is_enabled());
         drop(placed);
         if let Some(same) = same {
             same.focus();
@@ -641,7 +753,7 @@ impl App {
 
     /// Leaves in the tree the pages that have what is written.
     fn filter(&self) {
-        let pages = Page::shown();
+        let pages = &self.pages();
         let text = self.search.text();
         if self.is_searching() {
             let found = search::find(pages, &text);
@@ -654,8 +766,23 @@ impl App {
         self.tree.select(self.page.get().row());
     }
 
+    /// Those of the tree. Without a radio there is nothing to add, so that one is not offered.
+    fn pages(&self) -> Vec<Page> {
+        let is_there = |page: &Page| *page != Page::NewDevice || self.has_radio.get();
+        Page::shown().iter().copied().filter(is_there).collect()
+    }
+
+    /// The radio may be plugged in or taken out at any time.
+    fn look_for_radio(&self) {
+        let has_radio = bluetooth::power() != bluetooth::Power::Missing;
+        if self.has_radio.replace(has_radio) != has_radio {
+            self.filter();
+        }
+    }
+
     fn fill_tree(&self) {
-        let rows = Page::shown()
+        let pages = self.pages();
+        let rows = pages
             .iter()
             .map(|page| (page.row(), page.parent().map(Page::row), page.title()));
         self.tree.fill(rows);
@@ -681,7 +808,7 @@ impl App {
                 self.search.send(SELECT_ALL, 0, -1);
             }
             (KEY_DOWN, RETURN) if control == self.search && self.is_searching() => {
-                let found = search::find(Page::shown(), &self.search.text());
+                let found = search::find(&self.pages(), &self.search.text());
                 if let Some(&page) = found.first() {
                     self.show(page);
                 }
@@ -716,9 +843,8 @@ impl App {
         // What has grown above it, and inside.
         let more = self.more.borrow();
         let placed = self.placed.borrow();
-        let growing = || placed.iter().filter(|placed| placed.grows()).zip(&*more);
         let before = |y: i32| -> i32 {
-            let above = growing().filter(|(placed, _)| placed.y < y);
+            let above = placed.iter().zip(&*more).filter(|(placed, _)| placed.y < y);
             above.map(|(_, more)| *more).sum()
         };
         let top = self.scaled(TOP) - self.scroll.get();
@@ -815,20 +941,16 @@ impl App {
         Some(SKIP)
     }
 
-    /// The top and the height of each control in pixels, with what those that grow take up now.
+    /// The top and the height of each control in pixels, with what they take up now.
     fn tops(&self) -> Vec<(i32, i32)> {
         let more = self.more.borrow();
-        let mut more = more.iter();
         let mut below = 0;
         let placed = self.placed.borrow();
-        let tops = placed.iter().map(|placed| {
+        let tops = placed.iter().zip(&*more).map(|(placed, own)| {
             let y = self.scaled(placed.y) + below;
-            let own = match placed.grows() {
-                true => more.next().copied().unwrap_or_default(),
-                false => 0,
-            };
             below += own;
-            (y, self.scaled(placed.height) + own)
+            // What is hidden has no height, and it does not matter.
+            (y, self.scaled(placed.height) + own.max(&0))
         });
         tops.collect()
     }
@@ -839,17 +961,18 @@ impl App {
         (left, self.window.client().right - self.scaled(MARGIN))
     }
 
-    /// How much what grows takes up now.
+    /// How much more, or less, each control takes up now.
     fn measure(&self) -> Vec<i32> {
         let (left, end) = self.sides();
         let placed = self.placed.borrow();
-        let more = placed.iter().filter_map(|placed| match &placed.kind {
+        let more = placed.iter().enumerate().map(|(at, one)| match &one.kind {
             Placing::Lines => {
-                let lines = placed.control.text().matches('\n').count();
-                Some(self.scaled(LINE * lines as i32))
+                let lines = one.control.text().matches('\n').count();
+                self.scaled(LINE * lines as i32)
             }
-            Placing::Grid(grid) => Some(grid.height(end - left)),
-            Placing::Normal | Placing::Switch => None,
+            Placing::Grid(grid) => grid.height(end - left),
+            Placing::Label | Placing::Note if !is_there(&placed, at) => -self.scaled(ROW),
+            _ => 0,
         });
         more.collect()
     }
@@ -894,7 +1017,11 @@ impl App {
         self.title
             .place(left, title_top, end - left, self.scaled(32));
         let top = self.scaled(TOP) - scroll;
-        for (placed, (y, height)) in self.placed.borrow().iter().zip(self.tops()) {
+        let all = self.placed.borrow();
+        for ((at, placed), (y, height)) in all.iter().enumerate().zip(self.tops()) {
+            if matches!(placed.kind, Placing::Label) {
+                placed.control.set_visible(is_there(&all, at));
+            }
             let x = left + self.scaled(placed.x);
             let width = placed.width.map_or(end - x, |width| self.scaled(width));
             placed.control.place(x, top + y, width, height);
@@ -969,7 +1096,11 @@ impl App {
         self.tree.window.send(wm::SET_FONT, fonts.text, 0);
         self.search.send(wm::SET_FONT, fonts.text, 0);
         for placed in self.placed.borrow().iter() {
-            placed.control.send(wm::SET_FONT, fonts.text, 0);
+            let font = match placed.kind {
+                Placing::Large => fonts.title,
+                _ => fonts.text,
+            };
+            placed.control.send(wm::SET_FONT, font, 0);
             if let Placing::Grid(grid) = &placed.kind {
                 grid.set_scale(dpi);
             }
@@ -999,7 +1130,6 @@ impl App {
             Some(Content::Formats(formats)) => formats.command(id, notice),
             Some(Content::Network(page)) => {
                 page.command(self.window, id, notice);
-                self.adapt();
                 false
             }
             Some(Content::Address(page)) => {
@@ -1066,6 +1196,8 @@ impl App {
         drop(content);
         if is_custom {
             self.renew();
+        } else {
+            self.adapt();
         }
         if has_chosen && self.waiting.get() == Waiting::Nothing {
             self.waiting.set(Waiting::Choice);
@@ -1108,8 +1240,15 @@ impl App {
             _ => {}
         }
         drop(content);
-        if is_outdated {
-            self.show(self.page.get());
+        match self.page.get() {
+            page if page.branch() == Page::Bluetooth => self.look_for_radio(),
+            _ => {}
+        }
+        match (is_outdated, self.page.get()) {
+            // The buttons that put them in order can be pressed several times.
+            (true, Page::Languages | Page::Layouts) => self.rebuild(),
+            (true, page) => self.show(page),
+            _ => {}
         }
         self.adapt();
     }
@@ -1256,6 +1395,15 @@ impl App {
     }
 }
 
+/// Whether a control is shown. The names are with what they name.
+fn is_there(all: &[Placed], at: usize) -> bool {
+    let what = match all[at].kind {
+        Placing::Label => all.get(at + 1),
+        _ => all.get(at),
+    };
+    what.is_none_or(|placed| placed.control.is_visible())
+}
+
 /// Black on white, and not a contrast theme.
 fn is_plain() -> bool {
     system_color(color::WINDOW) == 0xFF_FFFF
@@ -1269,7 +1417,7 @@ fn is_dark() -> bool {
 
 /// The background of the cards. The contrast themes have only one, and there it is a line that is
 /// seen.
-fn card_color() -> u32 {
+pub fn card_color() -> u32 {
     const LIGHT: u32 = 0xF6_F6F6;
     const DARK: u32 = 0x2B_2B2B;
     match (is_plain(), is_dark()) {
@@ -1316,6 +1464,7 @@ pub fn open(page: Page) -> bool {
         tree,
         title: window.control("STATIC", "", TEXT_STYLE, id::TEXT),
         page: Cell::new(page),
+        has_radio: Cell::new(bluetooth::power() != bluetooth::Power::Missing),
         content: RefCell::new(None),
         waiting: Cell::new(Waiting::Nothing),
         is_sliding: Cell::new(false),
@@ -1458,8 +1607,8 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
         wm::OTHER => app.command(w as u16, grid::OTHER),
         wm::THUMBNAIL => {
             for placed in app.placed.borrow().iter() {
-                if let Placing::Grid(grid) = &placed.kind {
-                    grid.window.repaint();
+                if matches!(placed.kind, Placing::Grid(_) | Placing::Drawing) {
+                    placed.control.repaint();
                 }
             }
         }

@@ -1,7 +1,9 @@
 //! The pages of the screen: its size and its brightness, the night light, and the tint.
 
 use crate::display::{Brightness, Colors, Mode, Screen, screens};
+use crate::grid;
 use crate::native::{Window, choose_color};
+use crate::personal::Swatches;
 use crate::system;
 use crate::window::{Builder, Slider, cb};
 use std::cell::{Cell, RefCell};
@@ -372,6 +374,7 @@ impl Night {
         self.schedule.send(cb::SET_CHECK, is_scheduled.into(), 0);
         for (list, minute) in self.hours.into_iter().zip([colors.start, colors.end]) {
             list.enable(is_scheduled);
+            list.set_visible(is_scheduled);
             let half = (minute / HALF) as usize;
             if !is_open(list) && selected(list) != half {
                 list.send(cb::SET_SELECTED, half, 0);
@@ -423,9 +426,8 @@ impl Night {
 
 const TINT: u16 = 250;
 const TINT_COLOR: u16 = 251;
-const TINT_OTHER: u16 = 252;
 
-const TINTS: [(&str, u32); 6] = [
+static TINTS: [(&str, u32); 6] = [
     ("Melocotón", 0xF2_CEA0),
     ("Rosa", 0xF3_C1CB),
     ("Amarillo", 0xF7_EFA6),
@@ -437,21 +439,17 @@ const TINTS: [(&str, u32); 6] = [
 /// The tint of the whole screen of windrost.
 pub struct Tint {
     is_on: Window,
-    color: Window,
+    color: Swatches,
     strength: Slider,
 }
 
 impl Tint {
     pub fn build(builder: &mut Builder) -> Self {
         let is_on = builder.switch("Tono de pantalla", TINT, "Activado");
-        let color = builder.choice("Color", TINT_COLOR);
-        for (name, _) in TINTS {
-            color.send_text(cb::ADD, name);
-        }
-        color.send_text(cb::ADD, "Personalizado");
-        let strength = builder.slider("Intensidad", (0, 100));
         builder.note("Aplica un tono a toda la pantalla para reducir el contraste.");
-        builder.button("Elegir otro color…", TINT_OTHER);
+        builder.separate();
+        let color = Swatches::build(builder, "Color", TINT_COLOR, &TINTS);
+        let strength = builder.slider("Intensidad", (0, 100));
         let page = Self {
             is_on,
             color,
@@ -467,11 +465,7 @@ impl Tint {
             .send(cb::SET_CHECK, (colors.is_tinted != 0).into(), 0);
         let strength = colors.tint_strength as i32;
         self.strength.show(strength, &write_percent(strength));
-        let known = TINTS.iter().position(|&(_, tint)| tint == colors.tint);
-        let at = known.unwrap_or(TINTS.len());
-        if !is_open(self.color) && selected(self.color) != at {
-            self.color.send(cb::SET_SELECTED, at, 0);
-        }
+        self.color.show(colors.tint);
     }
 
     pub fn slide(&self) {
@@ -486,31 +480,23 @@ impl Tint {
                 let is_on = is_checked(self.is_on);
                 Colors::change(|colors| colors.is_tinted = is_on.into());
             }
-            TINT_COLOR => return cb::has_chosen(notice),
-            TINT_OTHER if notice == 0 => {
+            TINT_COLOR if notice == grid::OTHER => {
                 let now = Colors::read().unwrap_or_default().tint;
                 if let Some(tint) = choose_color(window, now) {
                     Colors::change(|colors| (colors.tint, colors.is_tinted) = (tint, 1));
                     self.refresh();
                 }
             }
+            TINT_COLOR => return cb::has_chosen(notice),
             _ => {}
         }
         false
     }
 
     pub fn apply(&self) {
-        if is_open(self.color) {
-            return;
-        }
-        // The custom one is the one there is.
-        if let Some(&(_, tint)) = TINTS.get(selected(self.color)) {
-            Colors::change(|colors| {
-                if colors.tint != tint {
-                    // Whoever chooses one wants to see it.
-                    (colors.tint, colors.is_tinted) = (tint, 1);
-                }
-            });
+        if let Some(tint) = self.color.chosen() {
+            // Whoever chooses one wants to see it.
+            Colors::change(|colors| (colors.tint, colors.is_tinted) = (tint, 1));
         }
         self.refresh();
     }
