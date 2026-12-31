@@ -170,6 +170,7 @@ unsafe extern "system" {
     fn GetKeyState(key: i32) -> i16;
     fn GetNextDlgTabItem(window: usize, control: usize, previous: i32) -> usize;
     fn GetParent(window: usize) -> usize;
+    fn IsWindowEnabled(window: usize) -> i32;
     fn GetMessageW(message: *mut Message, window: usize, first: u32, last: u32) -> i32;
     fn GetScrollInfo(window: usize, bar: i32, target: *mut Scroll) -> i32;
     fn GetSysColor(index: i32) -> u32;
@@ -315,6 +316,7 @@ unsafe extern "system" {
 pub mod wm {
     pub const DESTROY: u32 = 0x02;
     pub const SIZE: u32 = 0x05;
+    pub const ACTIVATE: u32 = 0x06;
     pub const ERASE: u32 = 0x14;
     pub const COLORS_CHANGED: u32 = 0x15;
     pub const SETTING_CHANGE: u32 = 0x1A;
@@ -351,7 +353,6 @@ pub mod wm {
 pub mod ws {
     pub const CHILD: u32 = 0x4000_0000;
     pub const VISIBLE: u32 = 0x1000_0000;
-    pub const DISABLED: u32 = 0x0800_0000;
     pub const CLIP_CHILDREN: u32 = 0x0200_0000;
     pub const OVERLAPPED: u32 = 0x00CF_0000;
     pub const VSCROLL: u32 = 0x0020_0000;
@@ -640,10 +641,6 @@ impl Window {
         }
     }
 
-    pub fn is_enabled(self) -> bool {
-        !self.has_style(ws::DISABLED)
-    }
-
     pub fn repaint(self) {
         unsafe { InvalidateRect(self.0, null(), 1) };
     }
@@ -685,6 +682,11 @@ impl Window {
 
     pub fn focus(self) {
         unsafe { SetFocus(self.0) };
+    }
+
+    /// One that no longer exists is not.
+    pub fn is_enabled(self) -> bool {
+        unsafe { IsWindowEnabled(self.0) != 0 }
     }
 
     /// Of a field, whether what is written is seen, or only a dot for each letter.
