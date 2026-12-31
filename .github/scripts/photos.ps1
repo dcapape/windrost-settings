@@ -35,6 +35,10 @@ foreach ($page in "ms-settings:themes", "fondo", "ms-settings:colors", "escritor
     if ($process.HasExited) { throw "$page has closed" }
     $process.Refresh()
     Write-Host "== $page"
+    if ($process.MainWindowHandle -eq 0) { throw "$page has no window: responds $($process.Responding)" }
     [Controls]::Write($process.MainWindowHandle)
     Stop-Process $process
+    # The next one would find its window and show the page there.
+    $process.WaitForExit()
+    Start-Sleep 1
 }
