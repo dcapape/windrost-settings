@@ -46,6 +46,11 @@ fn the_background_is_changed() {
     let folder = std::path::Path::new(&picture).parent().unwrap();
     let folder = folder.to_string_lossy().into_owned();
 
+    println!("{:?} -> {picture}", Look::read());
+    // One by one, to know which one fails.
+    println!("fit: {:?}", Look::change(|look| look.fit = 1));
+    let chosen = picture.clone();
+    println!("picture: {:?}", Look::change(|look| look.picture = chosen));
     let chosen = picture.clone();
     Look::change(|look| (look.kind, look.picture, look.fit) = (Kind::Picture, chosen, 1)).unwrap();
     let is_there = || text(r"Control Panel\Desktop", "WallPaper").eq_ignore_ascii_case(&picture);

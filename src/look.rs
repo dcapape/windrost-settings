@@ -281,7 +281,10 @@ fn fit_of(style: &str, tile: &str) -> usize {
 impl Look {
     pub fn read() -> Self {
         let usual = Self::default();
+        // While they take turns, Windows leaves here a copy of its own.
         let picture = PICTURE.text().unwrap_or_default();
+        let picture = Some(picture).filter(|path| !path.ends_with(r"\TranscodedWallpaper"));
+        let picture = picture.unwrap_or_default();
         let read = |place: &Place| place.text().unwrap_or_default();
         let kind = match KIND.number() {
             Some(2) => Kind::Slides,

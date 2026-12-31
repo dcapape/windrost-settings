@@ -1,6 +1,28 @@
 # Opens each page of Personalización and takes a picture of the screen. Only for the machines of GitHub.
 param([string]$Program, [string]$Folder)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class Controls {
+    delegate bool Each(IntPtr window, IntPtr data);
+    [DllImport("user32")] static extern bool EnumChildWindows(IntPtr window, Each each, IntPtr data);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder text, int size);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr size, StringBuilder text);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr window, int[] area);
+    public static void Write(IntPtr window) {
+        EnumChildWindows(window, (child, data) => {
+            if (!IsWindowVisible(child)) return true;
+            var name = new StringBuilder(64); GetClassNameW(child, name, 64);
+            var text = new StringBuilder(256); SendMessageW(child, 13, (IntPtr)256, text);
+            var area = new int[4]; GetWindowRect(child, area);
+            Console.WriteLine("  {0} [{1}] {2}", name, text, string.Join(" ", area));
+            return true;
+        }, IntPtr.Zero);
+    }
+}
+'@
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 New-Item -ItemType Directory -Force $Folder | Out-Null
 foreach ($page in "ms-settings:themes", "fondo", "ms-settings:colors", "escritorio", "inicio", "puntero", "ms-settings:taskbar") {
     $process = Start-Process $Program -ArgumentList $page -PassThru
@@ -11,5 +33,8 @@ foreach ($page in "ms-settings:themes", "fondo", "ms-settings:colors", "escritor
     $canvas.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
     $picture.Save((Join-Path $Folder ("{0}.png" -f ($page -replace "ms-settings:", ""))))
     if ($process.HasExited) { throw "$page has closed" }
+    $process.Refresh()
+    Write-Host "== $page"
+    [Controls]::Write($process.MainWindowHandle)
     Stop-Process $process
 }
