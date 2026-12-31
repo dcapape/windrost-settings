@@ -70,7 +70,7 @@ impl Clock {
         let has_daylight = zone.is_some_and(Zone::has_daylight);
         self.daylight.set_text(match has_daylight {
             true => "Cambiar la hora automáticamente",
-            false => "No hay en esta zona",
+            false => "No se aplica en esta zona",
         });
         let is_on = has_daylight && zones::follows_daylight();
         self.daylight.enable(has_daylight);

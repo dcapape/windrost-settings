@@ -462,7 +462,7 @@ fn explain(work: Work, error: u32) -> Option<String> {
         (_, NOT_AUTHENTICATED) => {
             "ya no recuerda este equipo. Quítalo y vuelve a emparejarlo.".into()
         }
-        (_, NOT_SUPPORTED) => "no ofrece nada que se pueda usar aquí.".into(),
+        (_, NOT_SUPPORTED) => "no ofrece ningún servicio compatible.".into(),
         (_, error) => std::io::Error::from_raw_os_error(error as i32).to_string(),
     })
 }

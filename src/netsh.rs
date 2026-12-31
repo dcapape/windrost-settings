@@ -236,7 +236,7 @@ fn ask_for_permission(orders: &[String]) -> Result<(), String> {
 pub fn apply(encoded: &str) -> bool {
     let result = match decode(encoded) {
         Some(orders) => run(&orders),
-        None => Err("No se entiende lo que hay que cambiar.".into()),
+        None => Err("La solicitud de cambio no es válida.".into()),
     };
     if let Err(problem) = &result {
         Window(0).error(&format!("No se ha podido cambiar.\r\n\r\n{problem}"));

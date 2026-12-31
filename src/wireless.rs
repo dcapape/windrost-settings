@@ -55,7 +55,7 @@ impl Form {
         let is_open = |one: &Network| one.security == Security::Open;
         let (mut password, mut is_visible) = (None, None);
         if network.as_ref().is_some_and(is_open) {
-            builder.note("Es una red abierta: cualquiera que esté cerca puede ver lo que envías.");
+            builder.note("Red abierta: otras personas pueden ver la información que envías.");
         } else {
             password = Some(builder.password("Contraseña", PASSWORD));
             let check = builder.check("", IS_VISIBLE);
@@ -212,7 +212,7 @@ impl Page {
             }
         }
         if self.around.networks.is_empty() && !self.state.is_searching {
-            builder.note("No se ve ninguna red.");
+            builder.note("No se ha encontrado ninguna red.");
         }
         if self.state.is_searching {
             builder.note("Buscando redes…");

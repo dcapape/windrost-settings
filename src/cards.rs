@@ -23,7 +23,7 @@ const IN_WINDOWS: [(&str, &str); 6] = [
     ("Modo avión", "ms-settings:network-airplanemode"),
     ("Zona con cobertura", "ms-settings:network-mobilehotspot"),
     ("Uso de datos", "ms-settings:datausage"),
-    ("Todo lo demás", "ms-settings:network"),
+    ("Más opciones", "ms-settings:network"),
 ];
 
 pub struct Page {
@@ -77,7 +77,7 @@ impl Page {
             is_filling: Cell::new(false),
         };
         if !system::is_mi_os() {
-            builder.heading("En Windows");
+            builder.heading("En la Configuración de Windows");
             for (row, some) in IN_WINDOWS.chunks(3).enumerate() {
                 let some = some.iter().enumerate();
                 let buttons = some.map(|(at, (name, _))| (*name, MORE + (3 * row + at) as u16));

@@ -118,7 +118,9 @@ impl Choice {
     /// Keeps it for the next start.
     pub fn keep(self) -> Result<(), String> {
         if !system::is_mi_os() {
-            return Err("Solo se puede hacer en windrost.".into());
+            return Err(
+                "En este sistema, la memoria virtual se cambia en Opciones de rendimiento.".into(),
+            );
         }
         let result = FILES.set_texts(&self.write());
         result.map_err(|error| format!("No se puede guardar: {error}"))
@@ -226,7 +228,7 @@ impl Page {
                 smallest: builder.field("Tamaño inicial (MB)", SMALLEST),
                 largest: builder.field("Tamaño máximo (MB)", LARGEST),
                 save: {
-                    builder.note("La memoria que no cabe va a ese archivo. Los cambios se aplican al reiniciar.");
+                    builder.note("El sistema usa este archivo cuando falta memoria. Los cambios se aplican al reiniciar.");
                     builder.button("Guardar", SAVE)
                 },
             };

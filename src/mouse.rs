@@ -89,7 +89,7 @@ fn lines_position(lines: u32) -> i32 {
 fn write_lines(lines: u32) -> String {
     match lines {
         PAGE => "Una página".into(),
-        0 => "No se mueve".into(),
+        0 => "Sin desplazamiento".into(),
         1 => "1 línea".into(),
         lines => format!("{lines} líneas"),
     }
@@ -112,7 +112,7 @@ impl Page {
     pub fn build(builder: &mut Builder) -> Self {
         let speed = builder.slider("Velocidad", SPEEDS);
         let precise = builder.check("", PRECISE);
-        precise.set_text("Más rápido cuanto más deprisa se mueve");
+        precise.set_text("Mejorar la precisión del puntero");
         let touchpad = touchpad(None).map(|_| builder.slider("Panel táctil", SPEEDS));
         let button = builder.choice("Botón principal", BUTTON);
         for name in ["Izquierdo", "Derecho"] {
@@ -240,6 +240,9 @@ mod tests {
     #[test]
     fn texts() {
         let all = [0, 1, 3, PAGE].map(write_lines);
-        assert_eq!(all, ["No se mueve", "1 línea", "3 líneas", "Una página"]);
+        assert_eq!(
+            all,
+            ["Sin desplazamiento", "1 línea", "3 líneas", "Una página"]
+        );
     }
 }

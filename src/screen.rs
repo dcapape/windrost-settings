@@ -30,8 +30,8 @@ const LINKS_IN_ROW: usize = 4;
 const TURNS: [&str; 4] = [
     "Horizontal",
     "Vertical",
-    "Horizontal (del revés)",
-    "Vertical (del revés)",
+    "Horizontal (volteado)",
+    "Vertical (volteado)",
 ];
 
 /// How long there is to say that a mode is seen well.
@@ -73,7 +73,9 @@ fn remaining() -> Option<String> {
             .end
             .saturating_duration_since(Instant::now());
         let seconds = left.as_millis().div_ceil(1000);
-        Some(format!("Si no contestas, se deshace en {seconds} s."))
+        Some(format!(
+            "Se restaurará la configuración anterior en {seconds} s."
+        ))
     })
 }
 
@@ -164,14 +166,14 @@ impl Page {
                 builder.row("Frecuencia", &write_rate(mode));
             }
         } else {
-            builder.row("Resolución", "No hay ninguna pantalla");
+            builder.row("Resolución", "Ninguna pantalla detectada");
         }
         builder.row("Escala", &write_percent(builder.dpi() as i32 * 100 / 96));
         if let Some(screen) = screen {
             builder.row("Tarjeta gráfica", &screen.card);
         }
         let trial = remaining().map(|left| {
-            let text = builder.row("¿Se ve bien?", &left);
+            let text = builder.row("Confirmar cambios", &left);
             let buttons = builder.buttons(&[("Conservar", KEEP), ("Deshacer", UNDO)]);
             buttons[0].focus();
             text
@@ -343,7 +345,7 @@ impl Night {
         is_on.set_text("Activada");
         let warmth = builder.slider("Intensidad", (0, 100));
         let schedule = builder.check("Horario", SCHEDULE);
-        schedule.set_text("Activarla y desactivarla sola");
+        schedule.set_text("Programar");
         let hours = [("Desde", START), ("Hasta", END)].map(|(name, id)| {
             let list = builder.choice(name, id);
             for half in 0..HALVES {
@@ -351,7 +353,7 @@ impl Night {
             }
             list
         });
-        builder.note("De noche, los colores cálidos cansan menos la vista.");
+        builder.note("Los colores cálidos reducen la fatiga visual por la noche.");
         let page = Self {
             is_on,
             warmth,
@@ -451,7 +453,7 @@ impl Tint {
         }
         color.send_text(cb::ADD, "Personalizado");
         let strength = builder.slider("Intensidad", (0, 100));
-        builder.note("Tiñe toda la pantalla, para leer con menos contraste.");
+        builder.note("Aplica un tono a toda la pantalla para reducir el contraste.");
         builder.button("Elegir otro color…", TINT_OTHER);
         let page = Self {
             is_on,

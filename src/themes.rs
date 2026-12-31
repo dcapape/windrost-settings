@@ -13,8 +13,8 @@ const SAVE: u16 = 362;
 const DELETE: u16 = 363;
 const LINK: u16 = 364;
 
-/// The names that come with windrost: the usual look and the same one in dark.
-const OWN: [&str; 2] = ["windrost claro", "windrost oscuro"];
+/// The names that come with the program: the usual look and the same one in dark.
+const OWN: [&str; 2] = ["Claro", "Oscuro"];
 
 fn own(at: usize) -> Look {
     let is_dark = at == 1;
@@ -103,7 +103,7 @@ fn write(name: &str, look: &Look) -> String {
         format!("SystemMode={}", mode(look.is_system_dark)),
         format!("AppMode={}", mode(look.are_programs_dark)),
         String::new(),
-        "[windrost]".to_owned(),
+        "[Appearance]".to_owned(),
         format!("ColorPrevalence={}", u32::from(look.has_colored_titles)),
         format!("PointerSize={}", look.pointer.size),
         format!("PointerFill={}", swapped(look.pointer.fill)),
@@ -171,10 +171,10 @@ fn parse(text: &str) -> Option<Look> {
     look.is_auto = is_on("VisualStyles", "AutoColorization");
     look.is_system_dark = is_dark("SystemMode");
     look.are_programs_dark = is_dark("AppMode");
-    look.has_colored_titles = is_on("windrost", "ColorPrevalence");
+    look.has_colored_titles = is_on("Appearance", "ColorPrevalence");
     let pointer = look.pointer;
-    let color = |name, usual| number("windrost", name).map_or(usual, swapped);
-    look.pointer.size = number("windrost", "PointerSize").unwrap_or(pointer.size);
+    let color = |name, usual| number("Appearance", name).map_or(usual, swapped);
+    look.pointer.size = number("Appearance", "PointerSize").unwrap_or(pointer.size);
     look.pointer.fill = color("PointerFill", pointer.fill);
     look.pointer.line = color("PointerLine", pointer.line);
     for ((name, _), file) in POINTERS.iter().zip(&mut look.cursors) {
@@ -273,10 +273,10 @@ impl Page {
         }
         let choice = builder.choice("Tema", CHOICE);
         let delete = builder.button("Borrar el tema", DELETE);
-        builder.heading("Guardar lo que hay ahora");
+        builder.heading("Guardar el tema actual");
         let name = builder.field("Nombre", NAME);
         builder.button_beside("Guardar", SAVE);
-        builder.note("Un tema reúne el fondo, los colores y el puntero.");
+        builder.note("Un tema incluye el fondo, los colores y el puntero.");
         let page = Self {
             choice,
             name,
@@ -318,7 +318,7 @@ impl Custom for Page {
             SAVE if notice == 0 => {
                 let name = self.name.text().trim().to_owned();
                 if !is_valid(&name) {
-                    window.error("Ese nombre no vale para un tema.");
+                    window.error("El nombre del tema no es válido.");
                     return false;
                 }
                 match save(&name) {
@@ -367,7 +367,7 @@ pub struct Link(&'static str);
 
 impl Link {
     pub fn build(builder: &mut Builder, text: &str, address: &'static str) -> Box<dyn Custom> {
-        builder.note("Windows lo cambia en su propia ventana.");
+        builder.note("Disponible en la Configuración de Windows.");
         builder.button(text, LINK);
         Box::new(Self(address))
     }
@@ -444,7 +444,7 @@ mod tests {
         for name in ["Verano", "Mi tema 2", "año"] {
             assert!(is_valid(name), "{name}");
         }
-        for name in ["", "a/b", "que?", "MI-OS claro", "punto."] {
+        for name in ["", "a/b", "que?", "CLARO", "punto."] {
             assert!(!is_valid(name), "{name}");
         }
     }

@@ -92,7 +92,7 @@ impl Page {
         };
         let place = |at: usize| match at {
             0 => "Idioma preferido".into(),
-            _ => format!("Si no lo tienen, el {}.º", at + 1),
+            _ => format!("Alternativa {}", at + 1),
         };
         if !system::is_mi_os() {
             for (at, shown) in shown.iter().enumerate() {
@@ -107,14 +107,14 @@ impl Page {
             // There always has to be one.
             button.enable(shown.len() > 1 && page.preferred.len() > 1);
         }
-        let first = builder.choice("Preferir", PREFERRED);
+        let first = builder.choice("Preferido", PREFERRED);
         for shown in &shown {
             first.send_text(cb::ADD, shown);
         }
         first.send(cb::SET_SELECTED, 0, 0);
-        builder.note("Los programas usan el primero que tengan, cuando se vuelven a abrir.");
-        builder.note("Lo que es de windrost está solo en español.");
-        builder.heading("Añadir otro");
+        builder.note("Cada programa usa el primer idioma de la lista que admite. El cambio se aplica al volver a abrirlo.");
+        builder.note("Las aplicaciones del sistema solo están disponibles en español.");
+        builder.heading("Añadir un idioma");
         let new = builder.choice("Nuevo", NEW);
         for (_, shown) in &page.others {
             new.send_text(cb::ADD, shown);

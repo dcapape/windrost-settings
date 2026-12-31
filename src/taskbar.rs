@@ -72,13 +72,13 @@ impl Extras {
         let seconds = builder.check("", SECONDS);
         seconds.set_text("Mostrar los segundos");
         let automatic = builder.check("Hora por Internet", AUTOMATIC);
-        automatic.set_text("Poner en hora al encender");
+        automatic.set_text("Sincronizar al iniciar");
         Self {
             clock,
             seconds,
             automatic,
-            last: builder.row("Última vez", ""),
-            button: builder.button("Poner en hora ahora", NOW),
+            last: builder.row("Última sincronización", ""),
+            button: builder.button("Sincronizar ahora", NOW),
         }
     }
 
@@ -94,7 +94,7 @@ impl Extras {
         };
         self.button.enable(!matches!(*asking, Asking::Yes));
         self.last.set_text(&match &*asking {
-            Asking::Yes => "Preguntando la hora…".into(),
+            Asking::Yes => "Sincronizando…".into(),
             Asking::Failed(problem) => problem.clone(),
             Asking::No => LAST.long_number().map_or("Nunca".into(), |units| {
                 write_moment(&local_from_units(units))

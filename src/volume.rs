@@ -149,7 +149,7 @@ impl Page {
         let has_mono = output.is_some() && sound::is_mono().is_some();
         let mono = has_mono.then(|| {
             let mono = builder.check("Sonido mono", MONO);
-            mono.set_text("Lo mismo por los dos lados");
+            mono.set_text("Combinar los canales izquierdo y derecho");
             mono
         });
         show_others(builder, devices.as_ref(), Flow::Output, name.as_deref());
@@ -269,7 +269,7 @@ impl Programs {
         let output = output.and_then(|output| Level::build(builder, &output, Flow::Output));
         let groups = grouped(devices.as_ref());
         if groups.is_empty() {
-            builder.note("Aquí aparecen los programas que usan el sonido. Ahora no hay ninguno.");
+            builder.note("Ningún programa está usando el sonido.");
         }
         let shown = (PROGRAMS..).zip(groups).map(|(id, sessions)| {
             let volume = builder.slider(&sessions[0].name, (0, 100));

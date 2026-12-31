@@ -81,7 +81,7 @@ fn row_of(colors: &[(&str, u32)], color: u32) -> usize {
 }
 
 const COLORS: [(&str, u32); 12] = [
-    ("Azul de windrost", crate::look::USUAL_COLOR),
+    ("Azul (predeterminado)", crate::look::USUAL_COLOR),
     ("Negro", 0x00_0000),
     ("Gris oscuro", 0x4C_4A48),
     ("Gris", 0x7A_7574),
@@ -327,11 +327,14 @@ impl Colors {
         fill_list(programs, MODES);
         let accent = builder.choice("Color de énfasis", ACCENT);
         let names = ACCENTS.iter().map(|accent| accent.0);
-        fill_list(accent, ["Según el fondo"].into_iter().chain(names));
+        fill_list(
+            accent,
+            ["Automático (según el fondo)"].into_iter().chain(names),
+        );
         accent.send_text(cb::ADD, CUSTOM);
-        let titles = builder.check("Mostrarlo en", TITLES);
-        titles.set_text("Los títulos de las ventanas");
-        builder.note("Los programas que no saben ser oscuros siguen claros.");
+        let titles = builder.check("Mostrar en", TITLES);
+        titles.set_text("Barras de título");
+        builder.note("Las aplicaciones sin modo oscuro se muestran en claro.");
         builder.button("Elegir otro color…", OTHER_ACCENT);
         let page = Self {
             system,
@@ -439,14 +442,14 @@ pub struct Desktop {
 impl Desktop {
     pub fn build(builder: &mut Builder) -> Box<dyn Custom> {
         let icons = builder.check("Mostrar", ICONS);
-        icons.set_text("Los iconos del escritorio");
+        icons.set_text("Iconos del escritorio");
         let extensions = builder.check("", EXTENSIONS);
-        extensions.set_text("Las extensiones de los archivos");
+        extensions.set_text("Extensiones de nombre de archivo");
         let size = builder.choice("Tamaño", ICON_SIZE);
         fill_list(size, ["Pequeño", "Mediano", "Grande"]);
         let sort = builder.choice("Ordenar por", ICON_SORT);
         fill_list(sort, ["Nombre", "Tamaño", "Fecha de modificación"]);
-        builder.note("Al ordenarlos, los que se han movido vuelven a su sitio.");
+        builder.note("Al cambiar el orden se restablece la posición de los iconos.");
         let page = Self {
             size,
             sort,
@@ -503,8 +506,8 @@ impl Start {
             return Link::build(builder, "Inicio de Windows", address);
         }
         let playing = builder.check("Mostrar", PLAYING);
-        playing.set_text("Lo que está sonando");
-        builder.note("Sin eso caben más programas anclados.");
+        playing.set_text("Contenido en reproducción");
+        builder.note("Si se oculta, hay más espacio para los programas anclados.");
         let page = Self { playing };
         page.refresh();
         Box::new(page)
@@ -557,15 +560,15 @@ impl Pointers {
         let names = POINTER_COLORS.iter().map(|color| color.0);
         fill_list(color, names.chain([CUSTOM]));
         builder.button("Elegir otro color…", OTHER_POINTER_COLOR);
-        builder.heading("Un archivo para cada puntero");
-        let which = builder.choice("Para", WHICH_POINTER);
+        builder.heading("Punteros personalizados");
+        let which = builder.choice("Tipo de puntero", WHICH_POINTER);
         fill_list(which, POINTERS.iter().map(|pointer| pointer.1));
         which.send(cb::SET_SELECTED, 0, 0);
         let file = builder.row("Archivo", "");
         let buttons = builder.buttons(&[
             ("Buscar…", POINTER_FILE),
-            ("El de windrost", USUAL_POINTER),
-            ("Todos los de windrost", ALL_USUAL_POINTERS),
+            ("Restablecer", USUAL_POINTER),
+            ("Restablecer todos", ALL_USUAL_POINTERS),
         ]);
         let page = Self {
             size,
@@ -593,7 +596,7 @@ impl Custom for Pointers {
         let file = &look.cursors[self.which()];
         // Only its name: with the folder it would not fit.
         self.file.set_text(match file.rsplit('\\').next() {
-            None | Some("") => "El de windrost",
+            None | Some("") => "Predeterminado",
             Some(name) => name,
         });
         self.usual.enable(!file.is_empty());

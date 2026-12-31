@@ -72,9 +72,9 @@ pub struct Page {
 impl Page {
     pub fn build(builder: &mut Builder) -> Self {
         let used = builder.row("Distribución", "");
-        let delay = builder.slider("Repetir tras", (0, keyboard::LONGEST_DELAY));
+        let delay = builder.slider("Retraso", (0, keyboard::LONGEST_DELAY));
         let speed = builder.slider("Velocidad", (0, keyboard::FASTEST));
-        builder.field("Prueba aquí", TRY);
+        builder.field("Área de prueba", TRY);
         link(builder);
         let page = Self {
             used,
@@ -143,9 +143,9 @@ impl Layouts {
         }
         default.send(cb::SET_SELECTED, 0, 0);
         if enabled.len() > 1 {
-            builder.note("Alt + Mayús y Windows + Espacio cambian de una a otra.");
+            builder.note("Para cambiar de distribución: Alt + Mayús o Windows + Espacio.");
         }
-        builder.heading("Añadir otra");
+        builder.heading("Añadir una distribución");
         others.retain(|layout| {
             let usual = Keyboard::usual(layout.id);
             !enabled.contains(&usual)
@@ -239,23 +239,23 @@ impl Aids {
         };
         let sticky = check(
             "Teclas especiales",
-            "Mayús, Ctrl, Alt y Windows, de una en una",
+            "Usar Mayús, Ctrl, Alt y Windows sin mantenerlas pulsadas",
             STICKY,
         );
-        let locks = check("", "Dos veces seguidas, se queda fija", LOCKS);
-        let together = check("", "Pulsar dos a la vez las desactiva", TOGETHER);
+        let locks = check("", "Bloquear la tecla al pulsarla dos veces", LOCKS);
+        let together = check("", "Desactivar al pulsar dos teclas a la vez", TOGETHER);
         let toggle = check(
             "Teclas de bloqueo",
-            "Pitar al pulsar Bloq Mayús, Bloq Num y Bloq Despl",
+            "Emitir un sonido al pulsar Bloq Mayús, Bloq Num o Bloq Despl",
             TOGGLE,
         );
         let filter = check(
             "Filtrar teclas",
-            "No hacer caso de las pulsaciones sin querer",
+            "Omitir las pulsaciones breves o repetidas",
             FILTER,
         );
-        let wait = builder.slider("Mantener al menos", (0, LONGEST_WAIT));
-        let bounce = builder.slider("Repetida antes de", (0, LONGEST_BOUNCE));
+        let wait = builder.slider("Pulsación mínima", (0, LONGEST_WAIT));
+        let bounce = builder.slider("Intervalo mínimo", (0, LONGEST_BOUNCE));
         let page = Self {
             sticky,
             locks,

@@ -33,7 +33,7 @@ impl Asked {
         let buttons: &[(&str, u16)] = match question.kind {
             Kind::Compare => {
                 builder.row("Número", &number);
-                builder.note("¿Se ve el mismo número en el dispositivo?");
+                builder.note("¿El dispositivo muestra el mismo número?");
                 &[("Sí", YES), ("No", NO)]
             }
             Kind::Consent => {
@@ -42,12 +42,13 @@ impl Asked {
             }
             Kind::Show => {
                 builder.row("Número", &number);
-                builder.note("Escríbelo en el dispositivo y pulsa Intro.");
+                builder.note("Escribe este número en el dispositivo y pulsa Intro.");
                 &[("Cancelar", NO)]
             }
             Kind::Type => {
                 typed = Some(builder.field("PIN", TYPED));
-                builder.note("El que muestra el dispositivo, o el que dice su manual.");
+                builder
+                    .note("Escribe el PIN que muestra el dispositivo o el que indica su manual.");
                 &[("Emparejar", YES), ("Cancelar", NO)]
             }
         };

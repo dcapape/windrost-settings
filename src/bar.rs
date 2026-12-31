@@ -91,10 +91,15 @@ const PLACES_AT_A_SIDE: [&str; 2] = ["Arriba", "En el centro"];
 
 /// The boxes: their name, their text, where they are kept and whether they start checked.
 const ALL_BOXES: [(&str, &str, Place, bool); 5] = [
-    ("Ocultarla", "Cuando no se usa", own("AutoHide"), false),
+    ("Ocultar", "Automáticamente", own("AutoHide"), false),
     ("Mostrar", "Red", own("ShowNetwork"), true),
     ("", "Volumen", own("ShowVolume"), true),
-    ("", "Bluetooth, si hay", own("ShowBluetooth"), true),
+    (
+        "",
+        "Bluetooth (si está disponible)",
+        own("ShowBluetooth"),
+        true,
+    ),
     (
         "",
         "Flecha de los iconos ocultos",
@@ -129,7 +134,7 @@ pub struct Page {
 impl Page {
     pub fn build(builder: &mut Builder) -> Self {
         if !system::is_mi_os() {
-            builder.note("Windows la cambia en su propia ventana.");
+            builder.note("Disponible en la Configuración de Windows.");
             builder.button("Barra de tareas de Windows", LINK);
             return Self {
                 lists: Vec::new(),

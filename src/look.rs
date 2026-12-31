@@ -365,12 +365,13 @@ fn set_wallpaper(path: &str) -> Result<(), String> {
     }
 }
 
-/// The pictures that come with the system.
+/// The pictures that come with the system, which are in the folders of that one.
 pub fn own_pictures() -> Vec<String> {
     let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-    let folder = PathBuf::from(windows).join(r"Web\Wallpaper\windrost");
-    let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    let mut all: Vec<_> = files
+    let files_of = |folder: PathBuf| std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let folders = files_of(PathBuf::from(windows).join(r"Web\Wallpaper"));
+    let mut all: Vec<_> = folders
+        .flat_map(|folder| files_of(folder.path()))
         .map(|file| file.path().to_string_lossy().into_owned())
         .collect();
     all.sort();
