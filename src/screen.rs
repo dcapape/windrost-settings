@@ -341,11 +341,9 @@ pub struct Night {
 
 impl Night {
     pub fn build(builder: &mut Builder) -> Self {
-        let is_on = builder.check("Luz nocturna", NIGHT);
-        is_on.set_text("Activada");
+        let is_on = builder.switch("Luz nocturna", NIGHT, "Activada");
         let warmth = builder.slider("Intensidad", (0, 100));
-        let schedule = builder.check("Horario", SCHEDULE);
-        schedule.set_text("Programar");
+        let schedule = builder.switch("Horario", SCHEDULE, "Programar");
         let hours = [("Desde", START), ("Hasta", END)].map(|(name, id)| {
             let list = builder.choice(name, id);
             for half in 0..HALVES {
@@ -445,8 +443,7 @@ pub struct Tint {
 
 impl Tint {
     pub fn build(builder: &mut Builder) -> Self {
-        let is_on = builder.check("Tono de pantalla", TINT);
-        is_on.set_text("Activado");
+        let is_on = builder.switch("Tono de pantalla", TINT, "Activado");
         let color = builder.choice("Color", TINT_COLOR);
         for (name, _) in TINTS {
             color.send_text(cb::ADD, name);

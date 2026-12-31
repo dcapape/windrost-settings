@@ -55,8 +55,7 @@ impl Level {
         let is_output = flow == Flow::Output;
         let has_balance = is_output && volume.sides().is_some();
         let slider = builder.slider("Volumen", (0, 100));
-        let mute = builder.check("", if is_output { MUTE } else { MUTE_INPUT });
-        mute.set_text("Silenciar");
+        let mute = builder.switch("", if is_output { MUTE } else { MUTE_INPUT }, "Silenciar");
         Some(Self {
             device: volume,
             volume: slider,
@@ -148,9 +147,11 @@ impl Page {
         });
         let has_mono = output.is_some() && sound::is_mono().is_some();
         let mono = has_mono.then(|| {
-            let mono = builder.check("Sonido mono", MONO);
-            mono.set_text("Combinar los canales izquierdo y derecho");
-            mono
+            builder.switch(
+                "Sonido mono",
+                MONO,
+                "Combinar los canales izquierdo y derecho",
+            )
         });
         show_others(builder, devices.as_ref(), Flow::Output, name.as_deref());
         if output.is_some() {
@@ -273,8 +274,7 @@ impl Programs {
         }
         let shown = (PROGRAMS..).zip(groups).map(|(id, sessions)| {
             let volume = builder.slider(&sessions[0].name, (0, 100));
-            let mute = builder.check("", id);
-            mute.set_text("Silenciar");
+            let mute = builder.switch("", id, "Silenciar");
             Program {
                 process: sessions[0].process,
                 sessions,

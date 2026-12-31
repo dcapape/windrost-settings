@@ -165,8 +165,7 @@ impl Page {
             builder.note("No hay ninguna tarjeta wifi.");
             return page;
         }
-        let is_on = builder.check("Wi-Fi", IS_ON);
-        is_on.set_text("Activado");
+        let is_on = builder.switch("Wi-Fi", IS_ON, "Activado");
         is_on.send(cb::SET_CHECK, (power == Power::On).into(), 0);
         is_on.enable(page.state.working.is_none());
         page.is_on = Some(is_on);
@@ -207,7 +206,10 @@ impl Page {
                 (None, true) => format!("Conectado, {} %", network.quality),
                 (None, false) => format!("{security}, {} %", network.quality),
             };
-            for button in builder.row_with_buttons(&network.name(), &state, &buttons) {
+            for button in builder
+                .row_with_buttons(&network.name(), &state, &buttons)
+                .1
+            {
                 button.enable(is_free);
             }
         }
@@ -233,7 +235,7 @@ impl Page {
             };
             // The hidden ones only answer when they are called.
             let buttons = [("Conectar", id + self.far_count()), ("Olvidar", id)];
-            for button in builder.row_with_buttons(name, state, &buttons) {
+            for button in builder.row_with_buttons(name, state, &buttons).1 {
                 button.enable(is_free);
             }
         }

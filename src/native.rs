@@ -130,8 +130,21 @@ unsafe extern "system" {
         data: usize,
     ) -> usize;
     pub fn DefWindowProcW(window: usize, message: u32, w: usize, l: isize) -> isize;
+    fn DestroyCursor(cursor: usize) -> i32;
     fn DestroyWindow(window: usize) -> i32;
     fn DispatchMessageW(message: *const Message) -> isize;
+    fn DrawFocusRect(context: usize, area: *const Rect) -> i32;
+    fn DrawIconEx(
+        context: usize,
+        x: i32,
+        y: i32,
+        icon: usize,
+        width: i32,
+        height: i32,
+        step: u32,
+        brush: usize,
+        flags: u32,
+    ) -> i32;
     fn DrawTextW(context: usize, text: *const u16, size: i32, area: *mut Rect, flags: u32) -> i32;
     fn EmptyClipboard() -> i32;
     fn EnableWindow(window: usize, enabled: i32) -> i32;
@@ -142,6 +155,7 @@ unsafe extern "system" {
     fn GetDlgCtrlID(window: usize) -> i32;
     fn GetDpiForWindow(window: usize) -> u32;
     fn GetFocus() -> usize;
+    fn GetKeyState(key: i32) -> i16;
     fn GetNextDlgTabItem(window: usize, control: usize, previous: i32) -> usize;
     fn GetParent(window: usize) -> usize;
     fn GetMessageW(message: *mut Message, window: usize, first: u32, last: u32) -> i32;
@@ -155,6 +169,7 @@ unsafe extern "system" {
     fn IsDialogMessageW(window: usize, message: *const Message) -> i32;
     fn IsIconic(window: usize) -> i32;
     fn LoadCursorW(module: usize, name: usize) -> usize;
+    fn LoadCursorFromFileW(path: *const u16) -> usize;
     fn MessageBoxW(window: usize, text: *const u16, title: *const u16, flags: u32) -> i32;
     fn MoveWindow(window: usize, x: i32, y: i32, width: i32, height: i32, paint: i32) -> i32;
     fn OpenClipboard(window: usize) -> i32;
@@ -203,6 +218,8 @@ type ShellExecute = unsafe extern "system" fn(
 #[link(name = "comctl32", kind = "raw-dylib")]
 unsafe extern "system" {
     fn InitCommonControlsEx(what: *const [u32; 2]) -> i32;
+    fn ImageList_Create(width: i32, height: i32, flags: u32, count: i32, grow: i32) -> usize;
+    fn ImageList_Destroy(list: usize) -> i32;
 }
 
 #[link(name = "gdi32", kind = "raw-dylib")]
@@ -223,6 +240,20 @@ unsafe extern "system" {
     fn DeleteObject(object: usize) -> i32;
     fn GdiFlush() -> i32;
     fn SelectObject(context: usize, object: usize) -> usize;
+    fn SetDIBitsToDevice(
+        context: usize,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        from_x: i32,
+        from_y: i32,
+        first: u32,
+        lines: u32,
+        bits: *const u32,
+        information: *const BitmapHeader,
+        usage: u32,
+    ) -> i32;
     fn SetBkMode(context: usize, mode: i32) -> i32;
     fn SetTextColor(context: usize, color: u32) -> u32;
 }
@@ -265,12 +296,14 @@ pub mod wm {
     pub const TIME_CHANGE: u32 = 0x1E;
     pub const SIZE_LIMITS: u32 = 0x24;
     pub const SET_FONT: u32 = 0x30;
+    pub const GET_FONT: u32 = 0x31;
     pub const SET_ICON: u32 = 0x80;
     pub const NOTIFY: u32 = 0x4E;
     pub const COMMAND: u32 = 0x111;
     pub const SLIDE: u32 = 0x114;
     pub const VERTICAL_SCROLL: u32 = 0x115;
     pub const TIMER: u32 = 0x113;
+    pub const COLOR_BUTTON: u32 = 0x135;
     pub const COLOR_STATIC: u32 = 0x138;
     pub const WHEEL: u32 = 0x20A;
     pub const DPI_CHANGED: u32 = 0x2E0;
@@ -284,6 +317,10 @@ pub mod wm {
     pub const BLUETOOTH: u32 = 0x8004;
     /// Own: the same about wifi.
     pub const WIFI: u32 = 0x8005;
+    /// Own: another one, which is not among the tiles of that grid, is wanted.
+    pub const OTHER: u32 = 0x8006;
+    /// Own: the small copy of a picture is ready.
+    pub const THUMBNAIL: u32 = 0x8007;
 }
 
 pub mod ws {
@@ -299,7 +336,9 @@ pub mod ws {
 pub mod color {
     pub const WINDOW: i32 = 5;
     pub const WINDOW_TEXT: i32 = 8;
+    pub const HIGHLIGHT: i32 = 13;
     pub const HIGHLIGHT_TEXT: i32 = 14;
+    pub const GRAY_TEXT: i32 = 17;
     pub const LINE: i32 = 22;
 }
 
@@ -580,6 +619,14 @@ impl Window {
         unsafe { DestroyWindow(self.0) };
     }
 
+    pub fn has_focus(self) -> bool {
+        focused() == self
+    }
+
+    pub fn parent(self) -> Self {
+        Self(unsafe { GetParent(self.0) })
+    }
+
     pub fn focus(self) {
         unsafe { SetFocus(self.0) };
     }
@@ -690,8 +737,9 @@ pub fn start_controls() {
     const STANDARD: u32 = 0x4000;
     const TREES: u32 = 0x2;
     const SLIDERS: u32 = 0x4;
+    const LISTS: u32 = 0x1;
     // SAFETY: it is the structure it asks for, with its size first.
-    unsafe { InitCommonControlsEx(&[8, STANDARD | TREES | SLIDERS]) };
+    unsafe { InitCommonControlsEx(&[8, STANDARD | TREES | SLIDERS | LISTS]) };
 }
 
 /// The window of the system to choose a color, as `0xRRGGBB`.
@@ -865,15 +913,26 @@ pub fn focused() -> Window {
     Window(unsafe { GetFocus() })
 }
 
-/// Handles the messages until the program is closed. `after_key` is called when each key has done
-/// its work.
-pub fn run_messages(after_key: impl Fn()) {
+/// Whether the control key is being held.
+pub fn has_control_key() -> bool {
+    const CONTROL: i32 = 0x11;
+    // SAFETY: it carries no pointers.
+    unsafe { GetKeyState(CONTROL) < 0 }
+}
+
+/// Handles the messages until the program is closed. `is_handled` sees them first, with the control
+/// they are for, and those that it handles go no further. `after_key` is called when each key has
+/// done its work.
+pub fn run_messages(is_handled: impl Fn(Window, u32, usize) -> bool, after_key: impl Fn()) {
     const ROOT: u32 = 2;
     const KEY_DOWN: u32 = 0x100;
     let mut message = Message::default();
     // SAFETY: the pointer is valid during the calls.
     unsafe {
         while GetMessageW(&mut message, 0, 0, 0) > 0 {
+            if is_handled(Window(message.window), message.message, message.w) {
+                continue;
+            }
             // The tab key and the like.
             let top = GetAncestor(message.window, ROOT);
             if top == 0 || IsDialogMessageW(top, &message) == 0 {
@@ -986,6 +1045,121 @@ pub fn draw_text(context: usize, font: usize, text: &str, mut area: Rect, center
         let old = SelectObject(context, font);
         DrawTextW(context, text.as_ptr(), -1, &mut area, flags);
         SelectObject(context, old);
+    }
+}
+
+/// Up to two lines, centered, which start at the top.
+pub fn draw_wrapped(context: usize, font: usize, text: &str, mut area: Rect) {
+    /// `DT_CENTER`, `DT_WORDBREAK`, `DT_EDITCONTROL`, `DT_NOPREFIX` and `DT_END_ELLIPSIS`.
+    const FLAGS: u32 = 0x1 | 0x10 | 0x2000 | 0x800 | 0x8000;
+    let text = wide(text);
+    // SAFETY: the text ends in a null.
+    unsafe {
+        let old = SelectObject(context, font);
+        DrawTextW(context, text.as_ptr(), -1, &mut area, FLAGS);
+        SelectObject(context, old);
+    }
+}
+
+/// The font of a control.
+pub fn font_of(control: Window) -> usize {
+    control.send(wm::GET_FONT, 0, 0) as usize
+}
+
+/// A drawing of the icon font, with height in pixels, in the middle of a place.
+pub fn icon_font_text(context: usize, drawing: char, height: i32, area: Rect) {
+    let font = icon_font(height);
+    draw_text(context, font, &drawing.to_string(), area, true);
+    // SAFETY: nobody else uses it.
+    unsafe { DeleteObject(font) };
+}
+
+/// The dotted line that says where the keyboard is.
+pub fn focus_mark(context: usize, area: Rect) {
+    // SAFETY: the pointer is valid during the call.
+    unsafe { DrawFocusRect(context, &area) };
+}
+
+/// Pixels of `0xRRGGBB`, with the rows from top to bottom.
+pub fn draw_pixels(
+    context: usize,
+    (x, y): (i32, i32),
+    (width, height): (i32, i32),
+    pixels: &[u32],
+) {
+    if pixels.len() != (width * height) as usize {
+        return;
+    }
+    let header = BitmapHeader {
+        size: size_of::<BitmapHeader>() as u32,
+        width,
+        height: -height,
+        planes: 1,
+        depth: 32,
+        rest: [0; 6],
+    };
+    let (across, down) = (width as u32, height as u32);
+    let bits = pixels.as_ptr();
+    // SAFETY: there are as many pixels as the header says.
+    unsafe { SetDIBitsToDevice(context, x, y, across, down, 0, 0, 0, down, bits, &header, 0) };
+}
+
+/// The numbers of the pointers of the system, in the order of `look::POINTERS`.
+const POINTERS: [usize; crate::look::POINTERS.len()] = [
+    32512, 32651, 32650, 32514, 32515, 32513, 32648, 32645, 32644, 32642, 32643, 32646, 32649,
+];
+
+/// The pointer of a file, or the one of the system with that number if it has none.
+pub fn draw_pointer(context: usize, file: &str, which: usize, (x, y): (i32, i32), side: i32) {
+    const NORMAL: u32 = 3;
+    // SAFETY: the path ends in a null, and only the one that has been loaded here is deleted.
+    unsafe {
+        let own = match file {
+            "" => 0,
+            file => LoadCursorFromFileW(wide(file).as_ptr()),
+        };
+        let pointer = match own {
+            0 => LoadCursorW(0, POINTERS[which]),
+            own => own,
+        };
+        DrawIconEx(context, x, y, pointer, side, side, 0, 0, NORMAL);
+        if own != 0 {
+            DestroyCursor(own);
+        }
+    }
+}
+
+/// A list of images of that size, without any.
+pub fn new_images(width: i32, height: i32) -> usize {
+    const WITH_ALPHA: u32 = 0x20;
+    // SAFETY: it carries no pointers.
+    unsafe { ImageList_Create(width, height, WITH_ALPHA, 1, 0) }
+}
+
+pub fn delete_images(images: usize) {
+    if images != 0 {
+        // SAFETY: nobody uses it any more.
+        unsafe { ImageList_Destroy(images) };
+    }
+}
+
+/// The brush of a color, which lasts until another one is asked for.
+pub fn brush_of(color: u32) -> usize {
+    thread_local! {
+        static LAST: std::cell::Cell<(u32, usize)> = const { std::cell::Cell::new((0, 0)) };
+    }
+    let (old_color, old) = LAST.get();
+    if old != 0 && old_color == color {
+        return old;
+    }
+    // SAFETY: the old one is only used while a control is painted.
+    unsafe {
+        let brush = CreateSolidBrush(color);
+        LAST.set((color, brush));
+        if old != 0 {
+            DeleteObject(old);
+        }
+        brush
     }
 }
 

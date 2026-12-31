@@ -1,11 +1,13 @@
 //! The page of the themes: everything that is chosen in the others, with a name. They are the files
 //! `.theme` that Windows documents, with a section for what only windrost has.
 
+use crate::grid::{self, Grid, Size, Theme, Tile};
 use crate::look::{FITS, Kind, Look, POINTERS, swapped};
 use crate::native::{Window, wide};
 use crate::system;
 use crate::window::{Builder, Custom, cb, field};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 const CHOICE: u16 = 360;
 const NAME: u16 = 361;
@@ -225,9 +227,23 @@ fn save(name: &str) -> Result<(), String> {
 }
 
 pub struct Page {
-    choice: Window,
+    /// The name of the current one.
+    current: Window,
+    choice: Rc<Grid>,
     name: Window,
     delete: Window,
+}
+
+/// What is seen of a theme before setting it.
+fn preview(look: &Look) -> grid::Look {
+    let has_picture = look.kind != Kind::Color && Path::new(&look.picture).is_file();
+    grid::Look::Theme(Theme {
+        picture: has_picture.then(|| look.picture.clone()),
+        color: look.color,
+        accent: look.accent,
+        is_system_dark: look.is_system_dark,
+        are_programs_dark: look.are_programs_dark,
+    })
 }
 
 /// Which one it is now: the saved ones are looked at first, because one can be like the usual.
@@ -271,13 +287,15 @@ impl Page {
         if !system::is_mi_os() {
             return Link::build(builder, "Temas de Windows", "ms-settings:themes");
         }
-        let choice = builder.choice("Tema", CHOICE);
+        let current = builder.row("Tema", "");
+        let choice = builder.grid(CHOICE, Size::Picture);
         let delete = builder.button("Borrar el tema", DELETE);
         builder.heading("Guardar el tema actual");
         let name = builder.field("Nombre", NAME);
         builder.button_beside("Guardar", SAVE);
         builder.note("Un tema incluye el fondo, los colores y el puntero.");
         let page = Self {
+            current,
             choice,
             name,
             delete,
@@ -286,28 +304,29 @@ impl Page {
         Box::new(page)
     }
 
-    /// The name of the one that is chosen in the list, if it is one that has been saved.
+    /// The name of the one that is chosen, if it is one that has been saved.
     fn chosen(&self) -> Option<String> {
-        let row = self.choice.send(cb::GET_SELECTED, 0, 0);
-        let at = usize::try_from(row).ok()?.checked_sub(OWN.len())?;
+        let at = self.choice.chosen()?.checked_sub(OWN.len())?;
         saved().into_iter().nth(at)
     }
 }
 
 impl Custom for Page {
     fn refresh(&self) {
-        if self.choice.send(cb::IS_OPEN, 0, 0) != 0 {
-            return;
-        }
         let saved = saved();
-        self.choice.send(cb::RESET, 0, 0);
-        for name in OWN.iter().copied().chain(saved.iter().map(String::as_str)) {
-            self.choice.send_text(cb::ADD, name);
-        }
+        let own = (0..)
+            .zip(OWN)
+            .map(|(at, name)| Tile::new(name, preview(&own(at))));
+        let others = saved.iter().map(|name| {
+            let look = load(name).unwrap_or_default();
+            Tile::new(name, preview(&look))
+        });
+        let tiles: Vec<_> = own.chain(others).collect();
         let current = current(&saved);
         // None of them: it has been changed since.
-        let row = current.unwrap_or(usize::MAX);
-        self.choice.send(cb::SET_SELECTED, row, 0);
+        let name = current.map_or("Personalizado", |at| &tiles[at].name);
+        self.current.set_text(name);
+        self.choice.show(tiles, current);
         let is_saved = current.is_some_and(|at| at >= OWN.len());
         self.delete.enable(is_saved);
     }
@@ -342,11 +361,8 @@ impl Custom for Page {
     }
 
     fn apply(&self) -> Result<(), String> {
-        if self.choice.send(cb::IS_OPEN, 0, 0) != 0 {
-            return Ok(());
-        }
-        let row = self.choice.send(cb::GET_SELECTED, 0, 0);
-        let Ok(row) = usize::try_from(row) else {
+        let Some(row) = self.choice.chosen() else {
+            self.refresh();
             return Ok(());
         };
         if current(&saved()) == Some(row) {

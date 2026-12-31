@@ -13,6 +13,7 @@ mod clock;
 mod devices;
 mod display;
 mod formats;
+mod grid;
 mod keyboard;
 mod languages;
 mod look;
@@ -27,10 +28,13 @@ mod proxy;
 mod region;
 mod registry;
 mod screen;
+mod search;
+mod shape;
 mod sound;
 mod system;
 mod taskbar;
 mod themes;
+mod thumbs;
 mod tree;
 mod typing;
 mod volume;
@@ -320,7 +324,7 @@ fn main() {
     if !window::open(page.unwrap_or(Page::Clock)) {
         std::process::exit(1);
     }
-    native::run_messages(window::show_focused);
+    native::run_messages(window::is_handled, window::show_focused);
 }
 
 #[cfg(test)]

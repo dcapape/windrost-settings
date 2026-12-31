@@ -105,15 +105,19 @@ unsafe extern "system" {
 
 pub struct Tree {
     pub window: Window,
-    rows: RefCell<Vec<usize>>,
-    icons: RefCell<Vec<char>>,
+    /// The one of each page, or nothing if it is not among those that are shown.
+    rows: RefCell<Vec<Option<usize>>>,
+    /// Those of the pages, in order.
+    icons: Vec<char>,
+    /// It is being changed from here.
+    is_filling: Cell<bool>,
     images: Cell<usize>,
     /// The row that was opened the last time, or none yet.
     open: Cell<Option<usize>>,
 }
 
 impl Tree {
-    pub fn new(parent: Window, id: u16) -> Self {
+    pub fn new(parent: Window, id: u16, icons: Vec<char>) -> Self {
         /// With the marks that open and close, the selection seen without the focus and as wide as
         /// the tree, and without a horizontal bar.
         const STYLE: u32 = 0x1 | 0x4 | 0x20 | 0x1000 | 0x8000;
@@ -130,36 +134,78 @@ impl Tree {
         Self {
             window,
             rows: RefCell::default(),
-            icons: RefCell::default(),
+            icons,
+            is_filling: Cell::new(false),
             images: Cell::new(0),
             open: Cell::new(None),
         }
     }
 
+    /// Whether what it tells is only because it is being filled in.
+    pub fn is_filling(&self) -> bool {
+        self.is_filling.get()
+    }
+
+    /// Leaves only these rows, each with its page and the one it goes inside of. Without any, it says
+    /// so.
+    pub fn fill<'a>(&self, rows: impl IntoIterator<Item = (usize, Option<usize>, &'a str)>) {
+        const DELETE: u32 = 0x1101;
+        const EVERYTHING: isize = -0x1_0000;
+        const NO_PAGE: usize = usize::MAX;
+        const PAINTS: u32 = 0xB;
+        self.is_filling.set(true);
+        self.window.send(PAINTS, 0, 0);
+        self.window.send(DELETE, 0, EVERYTHING);
+        *self.rows.borrow_mut() = vec![None; self.icons.len()];
+        self.open.set(None);
+        let mut is_empty = true;
+        for (page, parent, text) in rows {
+            self.add(page, parent, text);
+            is_empty = false;
+        }
+        if is_empty {
+            self.add(NO_PAGE, None, "Sin resultados");
+        }
+        self.window.send(PAINTS, 1, 0);
+        self.window.repaint();
+        self.is_filling.set(false);
+    }
+
+    /// Whether that page has a row.
+    pub fn has(&self, page: usize) -> bool {
+        self.rows.borrow().get(page).is_some_and(Option::is_some)
+    }
+
     /// Adds a row, at the end or inside another one, which stays closed.
-    pub fn add(&self, parent: Option<usize>, text: &str, icon: char) {
+    fn add(&self, page: usize, parent: Option<usize>, text: &str) {
         const TEXT_IMAGES_AND_DATA: u32 = 0x1 | 0x2 | 0x4 | 0x20;
         const LAST: usize = -0xFFFE_isize as usize;
         const INSERT: u32 = 0x1132;
         let mut rows = self.rows.borrow_mut();
-        let row = rows.len();
+        /// `I_IMAGENONE`.
+        const NO_IMAGE: i32 = -2;
+        let image = match page < rows.len() {
+            true => 2 * page as i32,
+            false => NO_IMAGE,
+        };
         let text = wide(text);
-        let parent = parent.map_or(0, |parent| rows[parent]);
+        let parent = parent.and_then(|parent| rows[parent]).unwrap_or(0);
         let new = New {
             parent,
             after: LAST,
             item: Item {
                 mask: TEXT_IMAGES_AND_DATA,
                 text: text.as_ptr() as usize,
-                image: 2 * row as i32,
-                selected_image: 2 * row as i32 + 1,
-                data: row,
+                image,
+                selected_image: if image < 0 { image } else { image + 1 },
+                data: page,
                 ..Item::default()
             },
         };
         let added = self.window.send(INSERT, 0, (&raw const new) as isize);
-        rows.push(added as usize);
-        self.icons.borrow_mut().push(icon);
+        if let Some(row) = rows.get_mut(page) {
+            *row = Some(added as usize);
+        }
     }
 
     /// Opens a row and closes the others. If it was the last one that was opened, it stays as the
@@ -174,11 +220,11 @@ impl Tree {
         // Not borrowed while it is sent: the notices of the tree come back here.
         let rows = self.rows.borrow().clone();
         for (at, &item) in rows.iter().enumerate() {
-            if at != row {
+            if let Some(item) = item.filter(|_| at != row) {
                 self.window.send(EXPAND, CLOSE, item as isize);
             }
         }
-        if let Some(&item) = rows.get(row) {
+        if let Some(&Some(item)) = rows.get(row) {
             self.window.send(EXPAND, OPEN, item as isize);
         }
     }
@@ -186,7 +232,7 @@ impl Tree {
     pub fn select(&self, row: usize) {
         const SELECT: u32 = 0x110B;
         const THIS: usize = 9;
-        let row = self.rows.borrow().get(row).copied();
+        let row = self.rows.borrow().get(row).copied().flatten();
         if let Some(row) = row {
             self.window.send(SELECT, THIS, row as isize);
         }
@@ -205,12 +251,11 @@ impl Tree {
             true => normal,
             false => swap(system_color(color::HIGHLIGHT_TEXT)),
         };
-        let icons = self.icons.borrow();
         // SAFETY: the icons are copied, and the old list is deleted when it is no longer used.
         unsafe {
-            let count = 2 * icons.len() as i32;
+            let count = 2 * self.icons.len() as i32;
             let images = ImageList_Create(side, side, WITH_ALPHA, count, 0);
-            for &drawing in icons.iter() {
+            for &drawing in &self.icons {
                 for color in [normal, selected] {
                     let icon = icon(drawing, side, color);
                     ImageList_ReplaceIcon(images, -1, icon);

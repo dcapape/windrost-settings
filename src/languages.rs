@@ -112,7 +112,8 @@ impl Page {
             first.send_text(cb::ADD, shown);
         }
         first.send(cb::SET_SELECTED, 0, 0);
-        builder.note("Cada programa usa el primer idioma de la lista que admite. El cambio se aplica al volver a abrirlo.");
+        builder.note("Cada programa usa el primer idioma de la lista que admite.");
+        builder.note("El cambio se aplica al volver a abrirlo.");
         builder.note("Las aplicaciones del sistema solo están disponibles en español.");
         builder.heading("Añadir un idioma");
         let new = builder.choice("Nuevo", NEW);

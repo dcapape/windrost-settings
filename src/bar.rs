@@ -153,11 +153,7 @@ impl Page {
             .collect();
         let boxes = (BOXES..).zip(&ALL_BOXES);
         let boxes = boxes
-            .map(|(id, (name, text, _, _))| {
-                let control = builder.check(name, id);
-                control.set_text(text);
-                control
-            })
+            .map(|(id, (name, text, _, _))| builder.switch(name, id, text))
             .collect();
         let page = Self { lists, boxes };
         page.refresh();

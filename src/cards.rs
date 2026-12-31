@@ -51,8 +51,7 @@ impl Page {
     pub fn build(builder: &mut Builder) -> Self {
         let cards = Cards::build(builder);
         let state = builder.row("Estado", "");
-        let is_on = builder.check("Uso", IS_ON);
-        is_on.set_text("Habilitado");
+        let is_on = builder.switch("Uso", IS_ON, "Habilitado");
         let name = builder.field("Nombre", NAME);
         let rename = builder.button_beside("Cambiar nombre", RENAME);
         let page = Self {

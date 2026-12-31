@@ -1,27 +1,27 @@
 //! The pages of the background, the colors, the desktop, Start and the pointer. What they choose is in
 //! `look.rs`.
 
+use crate::grid::{self, Grid, Size, Tile};
 use crate::look::{FITS, Kind, Look, POINTERS, Pointer, USUAL_ACCENT, name_of, own_pictures};
 use crate::native::{Window, announce_change, choose_color, choose_file, choose_folder};
 use crate::registry::{Place, Root};
 use crate::system;
 use crate::themes::Link;
 use crate::window::{Builder, Custom, Slider, cb};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 const KIND: u16 = 370;
 const PICTURE: u16 = 371;
-const BROWSE: u16 = 372;
 const FIT: u16 = 373;
 const COLOR: u16 = 374;
-const OTHER_COLOR: u16 = 375;
 const FOLDER: u16 = 376;
 const INTERVAL: u16 = 377;
 const SHUFFLE: u16 = 378;
 const SYSTEM_MODE: u16 = 380;
 const PROGRAMS_MODE: u16 = 381;
 const ACCENT: u16 = 382;
-const OTHER_ACCENT: u16 = 383;
+const AUTO_ACCENT: u16 = 383;
 const TITLES: u16 = 384;
 const ICON_SIZE: u16 = 390;
 const ICON_SORT: u16 = 391;
@@ -29,7 +29,6 @@ const ICONS: u16 = 392;
 const EXTENSIONS: u16 = 393;
 const PLAYING: u16 = 394;
 const POINTER_COLOR: u16 = 400;
-const OTHER_POINTER_COLOR: u16 = 401;
 const WHICH_POINTER: u16 = 402;
 const POINTER_FILE: u16 = 403;
 const USUAL_POINTER: u16 = 404;
@@ -106,17 +105,76 @@ const INTERVALS: [(&str, u32); 7] = [
     ("1 día", 24 * 3600),
 ];
 
-/// What is behind the icons.
+/// The tiles of a list of colors, with the one there is if it is another, and which one it is.
+fn swatches(colors: &[(&str, u32)], color: u32) -> (Vec<Tile>, usize) {
+    let known = colors.iter();
+    let mut tiles: Vec<_> = known
+        .map(|&(name, color)| Tile::new(name, grid::Look::Color(color)))
+        .collect();
+    let at = row_of(colors, color);
+    if at == colors.len() {
+        tiles.push(Tile::new(CUSTOM, grid::Look::Color(color)));
+    }
+    tiles.push(Tile::new("Otro color…", grid::Look::Other));
+    (tiles, at)
+}
+
+/// A grid of colors, with the name of the chosen one above.
+struct Swatches {
+    name: Window,
+    grid: Rc<Grid>,
+    colors: &'static [(&'static str, u32)],
+    shown: Cell<u32>,
+}
+
+impl Swatches {
+    fn build(
+        builder: &mut Builder,
+        name: &str,
+        id: u16,
+        colors: &'static [(&'static str, u32)],
+    ) -> Self {
+        Self {
+            name: builder.row(name, ""),
+            grid: builder.grid(id, Size::Swatch),
+            colors,
+            shown: Cell::new(0),
+        }
+    }
+
+    fn show(&self, color: u32) {
+        let (tiles, at) = swatches(self.colors, color);
+        self.name.set_text(&tiles[at].name);
+        self.shown.set(color);
+        self.grid.show(tiles, Some(at));
+    }
+
+    /// The color that has just been chosen, if it is not the one that was shown.
+    fn chosen(&self) -> Option<u32> {
+        let (_, color) = self.colors.get(self.grid.chosen()?)?;
+        Some(*color).filter(|&color| color != self.shown.get())
+    }
+}
+
+/// What is behind the icons. It only has the controls of the kind there is.
 pub struct Background {
+    shown: Kind,
     kind: Window,
-    picture: Window,
-    /// The files of its rows.
-    pictures: RefCell<Vec<String>>,
-    browse: Window,
-    fit: Window,
-    color: Window,
+    picture: Option<Pictures>,
+    fit: Option<Window>,
+    color: Swatches,
+    slides: Option<Slides>,
+}
+
+struct Pictures {
+    name: Window,
+    grid: Rc<Grid>,
+    /// The files of its tiles.
+    files: RefCell<Vec<String>>,
+}
+
+struct Slides {
     folder: Window,
-    folder_button: Window,
     interval: Window,
     shuffle: Window,
 }
@@ -133,36 +191,43 @@ impl Background {
             let address = "ms-settings:personalization-background";
             return Link::build(builder, "Fondo de Windows", address);
         }
+        let shown = Look::read().kind;
         let kind = builder.choice("Tipo", KIND);
         fill_list(kind, KINDS.iter().map(|kind| kind.0));
-        let picture = builder.choice("Imagen", PICTURE);
-        let fit = builder.choice("Ajuste", FIT);
-        fill_list(fit, FITS.iter().map(|fit| fit.0));
-        let color = builder.choice("Color", COLOR);
-        fill_list(color, COLORS.iter().map(|color| color.0).chain([CUSTOM]));
-        let buttons = [
-            ("Buscar una imagen…", BROWSE),
-            ("Elegir otro color…", OTHER_COLOR),
-        ];
-        let browse = builder.buttons(&buttons)[0];
-        builder.heading("Presentación");
-        let folder = builder.row("Carpeta", "");
-        let interval = builder.choice("Cambiar cada", INTERVAL);
-        fill_list(interval, INTERVALS.iter().map(|interval| interval.0));
-        let shuffle = builder.check("Orden", SHUFFLE);
-        shuffle.set_text("Aleatorio");
-        let folder_button = builder.button("Elegir la carpeta…", FOLDER);
+        builder.separate();
+        let slides = (shown == Kind::Slides).then(|| {
+            let folder = builder.row_with_button("Carpeta", "", "Examinar…", FOLDER);
+            let interval = builder.choice("Cambiar cada", INTERVAL);
+            fill_list(interval, INTERVALS.iter().map(|interval| interval.0));
+            let shuffle = builder.switch("Orden", SHUFFLE, "Aleatorio");
+            Slides {
+                folder,
+                interval,
+                shuffle,
+            }
+        });
+        let picture = (shown == Kind::Picture).then(|| Pictures {
+            name: builder.row("Imagen elegida", ""),
+            grid: builder.grid(PICTURE, Size::Picture),
+            files: RefCell::default(),
+        });
+        let fit = (shown != Kind::Color).then(|| {
+            let fit = builder.choice("Ajuste", FIT);
+            fill_list(fit, FITS.iter().map(|fit| fit.0));
+            builder.separate();
+            fit
+        });
+        let color = Swatches::build(builder, "Color de fondo", COLOR, &COLORS);
+        if shown != Kind::Color {
+            builder.hint("Visible donde la imagen no cubre la pantalla.");
+        }
         let page = Self {
+            shown,
             kind,
             picture,
-            pictures: RefCell::default(),
-            browse,
             fit,
             color,
-            folder,
-            folder_button,
-            interval,
-            shuffle,
+            slides,
         };
         page.refresh();
         Box::new(page)
@@ -172,69 +237,65 @@ impl Background {
 impl Custom for Background {
     fn refresh(&self) {
         let look = Look::read();
-        choose(
-            self.kind,
-            KINDS
-                .iter()
-                .position(|kind| kind.1 == look.kind)
-                .unwrap_or(1),
-        );
-        // Those of the system, and the one there is if it is another.
-        let mut pictures = own_pictures();
-        let is_same = |one: &String| one.eq_ignore_ascii_case(&look.picture);
-        if !look.picture.is_empty() && !pictures.iter().any(is_same) {
-            pictures.push(look.picture.clone());
+        let kind = KINDS.iter().position(|kind| kind.1 == look.kind);
+        choose(self.kind, kind.unwrap_or(1));
+        self.color.show(look.color);
+        if let Some(fit) = self.fit {
+            choose(fit, look.fit);
         }
-        if !is_open(self.picture) && *self.pictures.borrow() != pictures {
-            self.picture.send(cb::RESET, 0, 0);
-            for path in &pictures {
-                self.picture.send_text(cb::ADD, &name_of(path));
+        if let Some(page) = &self.picture {
+            // Those of the system, and the one there is if it is another.
+            let mut files = own_pictures();
+            let is_same = |one: &String| one.eq_ignore_ascii_case(&look.picture);
+            if !look.picture.is_empty() && !files.iter().any(is_same) {
+                files.push(look.picture.clone());
             }
-            *self.pictures.borrow_mut() = pictures;
+            let at = files.iter().position(is_same);
+            page.name.set_text(&name_of(&look.picture));
+            let tiles = files.iter();
+            let mut tiles: Vec<_> = tiles
+                .map(|path| Tile::new(name_of(path), grid::Look::Picture(path.clone())))
+                .collect();
+            tiles.push(Tile::new("Examinar…", grid::Look::Other));
+            *page.files.borrow_mut() = files;
+            page.grid.show(tiles, at);
         }
-        let at = self.pictures.borrow().iter().position(is_same);
-        choose(self.picture, at.unwrap_or(usize::MAX));
-        choose(self.fit, look.fit);
-        choose(self.color, row_of(&COLORS, look.color));
-        let folder = match look.folder.as_str() {
-            "" => "Ninguna",
-            folder => folder,
-        };
-        self.folder.set_text(folder);
-        let interval = INTERVALS.iter().position(|one| one.1 == look.seconds);
-        choose(self.interval, interval.unwrap_or(usize::MAX));
-        check(self.shuffle, look.shuffles);
-        let has_pictures = look.kind != Kind::Color;
-        self.picture.enable(look.kind == Kind::Picture);
-        self.browse.enable(look.kind == Kind::Picture);
-        self.fit.enable(has_pictures);
-        for control in [self.folder_button, self.interval, self.shuffle] {
-            control.enable(look.kind == Kind::Slides);
+        if let Some(page) = &self.slides {
+            page.folder.set_text(match look.folder.as_str() {
+                "" => "Ninguna",
+                folder => folder,
+            });
+            let interval = INTERVALS.iter().position(|one| one.1 == look.seconds);
+            choose(page.interval, interval.unwrap_or(usize::MAX));
+            check(page.shuffle, look.shuffles);
         }
+    }
+
+    fn is_outdated(&self) -> bool {
+        Look::read().kind != self.shown
     }
 
     fn command(&self, window: Window, id: u16, notice: u16) -> bool {
         const PICTURES: &str = "*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp";
-        match id {
-            KIND | PICTURE | FIT | COLOR | INTERVAL => return cb::has_chosen(notice),
-            _ if notice != 0 => return false,
-            SHUFFLE => {
-                let is_on = is_checked(self.shuffle);
-                change(window, |look| look.shuffles = is_on);
-            }
-            BROWSE => {
+        match (id, notice) {
+            (PICTURE, grid::OTHER) => {
                 if let Some(path) = choose_file(window, "Imágenes", PICTURES) {
                     change(window, |look| {
                         (look.picture, look.kind) = (path, Kind::Picture);
                     });
                 }
             }
-            OTHER_COLOR => {
+            (COLOR, grid::OTHER) => {
                 if let Some(color) = choose_color(window, Look::read().color) {
                     change(window, |look| look.color = color);
                 }
             }
-            FOLDER => {
+            (KIND | PICTURE | FIT | COLOR | INTERVAL, _) => return cb::has_chosen(notice),
+            (SHUFFLE, 0) => {
+                let is_on = self.slides.as_ref().is_some_and(|s| is_checked(s.shuffle));
+                change(window, |look| look.shuffles = is_on);
+            }
+            (FOLDER, 0) => {
                 if let Some(folder) = choose_folder(window, "Carpeta de las imágenes") {
                     change(window, |look| {
                         (look.folder, look.kind) = (folder, Kind::Slides);
@@ -253,15 +314,16 @@ impl Custom for Background {
             if let Some(&(_, kind)) = chosen(self.kind).and_then(|row| KINDS.get(row)) {
                 look.kind = kind;
             }
-            let pictures = self.pictures.borrow();
-            let picture = chosen(self.picture).and_then(|row| pictures.get(row));
-            if let Some(path) = picture.filter(|_| before == Kind::Picture) {
-                look.picture = path.clone();
+            if let Some(page) = &self.picture {
+                let files = page.files.borrow();
+                if let Some(path) = page.grid.chosen().and_then(|at| files.get(at)) {
+                    look.picture = path.clone();
+                }
             }
             // Whoever wants a picture and has had none gets the first one.
             if look.kind == Kind::Picture && !std::path::Path::new(&look.picture).is_file() {
-                match pictures.first() {
-                    Some(first) => look.picture = first.clone(),
+                match own_pictures().into_iter().next() {
+                    Some(first) => look.picture = first,
                     None => look.kind = before,
                 }
             }
@@ -271,14 +333,14 @@ impl Custom for Background {
                 let folder = std::path::Path::new(&first).parent();
                 look.folder = folder.map_or(String::new(), |f| f.to_string_lossy().into_owned());
             }
-            if let Some(fit) = chosen(self.fit) {
+            if let Some(fit) = self.fit.and_then(chosen) {
                 look.fit = fit;
             }
-            if let Some(&(_, color)) = chosen(self.color).and_then(|row| COLORS.get(row)) {
+            if let Some(color) = self.color.chosen() {
                 look.color = color;
             }
-            let interval = chosen(self.interval).and_then(|row| INTERVALS.get(row));
-            if let Some(&(_, seconds)) = interval {
+            let interval = self.slides.as_ref().and_then(|page| chosen(page.interval));
+            if let Some(&(_, seconds)) = interval.and_then(|row| INTERVALS.get(row)) {
                 look.seconds = seconds;
             }
         });
@@ -312,7 +374,8 @@ const MODES: [&str; 2] = ["Claro", "Oscuro"];
 pub struct Colors {
     system: Window,
     programs: Window,
-    accent: Window,
+    automatic: Window,
+    accent: Swatches,
     titles: Window,
 }
 
@@ -325,20 +388,15 @@ impl Colors {
         fill_list(system, MODES);
         let programs = builder.choice("Aplicaciones", PROGRAMS_MODE);
         fill_list(programs, MODES);
-        let accent = builder.choice("Color de énfasis", ACCENT);
-        let names = ACCENTS.iter().map(|accent| accent.0);
-        fill_list(
-            accent,
-            ["Automático (según el fondo)"].into_iter().chain(names),
-        );
-        accent.send_text(cb::ADD, CUSTOM);
-        let titles = builder.check("Mostrar en", TITLES);
-        titles.set_text("Barras de título");
-        builder.note("Las aplicaciones sin modo oscuro se muestran en claro.");
-        builder.button("Elegir otro color…", OTHER_ACCENT);
+        builder.hint("Las que no tienen modo oscuro se muestran en claro.");
+        builder.separate();
+        let accent = Swatches::build(builder, "Color de énfasis", ACCENT, &ACCENTS);
+        let automatic = builder.switch("Automático", AUTO_ACCENT, "Según la imagen de fondo");
+        let titles = builder.switch("Mostrar en", TITLES, "Barras de título");
         let page = Self {
             system,
             programs,
+            automatic,
             accent,
             titles,
         };
@@ -352,31 +410,32 @@ impl Custom for Colors {
         let look = Look::read();
         choose(self.system, look.is_system_dark.into());
         choose(self.programs, look.are_programs_dark.into());
-        let row = match look.is_auto {
-            true => 0,
-            false => 1 + row_of(&ACCENTS, look.accent),
-        };
-        choose(self.accent, row);
+        self.accent.show(look.accent);
+        check(self.automatic, look.is_auto);
         check(self.titles, look.has_colored_titles);
     }
 
     fn command(&self, window: Window, id: u16, notice: u16) -> bool {
-        match id {
-            SYSTEM_MODE | PROGRAMS_MODE | ACCENT => return cb::has_chosen(notice),
-            TITLES if notice == 0 => {
-                let is_on = is_checked(self.titles);
-                change(window, |look| look.has_colored_titles = is_on);
-            }
-            OTHER_ACCENT if notice == 0 => {
+        match (id, notice) {
+            (ACCENT, grid::OTHER) => {
                 if let Some(accent) = choose_color(window, Look::read().accent) {
                     change(window, |look| {
                         (look.accent, look.is_auto) = (accent, false);
                     });
-                    self.refresh();
                 }
             }
-            _ => {}
+            (SYSTEM_MODE | PROGRAMS_MODE | ACCENT, _) => return cb::has_chosen(notice),
+            (AUTO_ACCENT, 0) => {
+                let is_on = is_checked(self.automatic);
+                change(window, |look| look.is_auto = is_on);
+            }
+            (TITLES, 0) => {
+                let is_on = is_checked(self.titles);
+                change(window, |look| look.has_colored_titles = is_on);
+            }
+            _ => return false,
         }
+        self.refresh();
         false
     }
 
@@ -388,15 +447,8 @@ impl Custom for Colors {
             if let Some(row) = chosen(self.programs) {
                 look.are_programs_dark = row == 1;
             }
-            match chosen(self.accent) {
-                Some(0) => look.is_auto = true,
-                Some(row) => {
-                    look.is_auto = false;
-                    if let Some(&(_, accent)) = ACCENTS.get(row - 1) {
-                        look.accent = accent;
-                    }
-                }
-                None => {}
+            if let Some(accent) = self.accent.chosen() {
+                (look.accent, look.is_auto) = (accent, false);
             }
         });
         self.refresh();
@@ -441,15 +493,14 @@ pub struct Desktop {
 
 impl Desktop {
     pub fn build(builder: &mut Builder) -> Box<dyn Custom> {
-        let icons = builder.check("Mostrar", ICONS);
-        icons.set_text("Iconos del escritorio");
-        let extensions = builder.check("", EXTENSIONS);
-        extensions.set_text("Extensiones de nombre de archivo");
+        let icons = builder.switch("Mostrar", ICONS, "Iconos del escritorio");
+        let extensions = builder.switch("", EXTENSIONS, "Extensiones de nombre de archivo");
+        builder.separate();
         let size = builder.choice("Tamaño", ICON_SIZE);
         fill_list(size, ["Pequeño", "Mediano", "Grande"]);
         let sort = builder.choice("Ordenar por", ICON_SORT);
         fill_list(sort, ["Nombre", "Tamaño", "Fecha de modificación"]);
-        builder.note("Al cambiar el orden se restablece la posición de los iconos.");
+        builder.hint("Al cambiarlo se restablece la posición de los iconos.");
         let page = Self {
             size,
             sort,
@@ -505,9 +556,8 @@ impl Start {
             let address = "ms-settings:personalization-start";
             return Link::build(builder, "Inicio de Windows", address);
         }
-        let playing = builder.check("Mostrar", PLAYING);
-        playing.set_text("Contenido en reproducción");
-        builder.note("Si se oculta, hay más espacio para los programas anclados.");
+        let playing = builder.switch("Mostrar", PLAYING, "Contenido en reproducción");
+        builder.hint("Si se oculta, hay más espacio para los programas anclados.");
         let page = Self { playing };
         page.refresh();
         Box::new(page)
@@ -543,8 +593,11 @@ const POINTER_COLORS: [(&str, u32); 9] = [
 
 pub struct Pointers {
     size: Slider,
-    color: Window,
-    which: Window,
+    color: Swatches,
+    /// The name of the chosen one.
+    name: Window,
+    shapes: Rc<Grid>,
+    which: Cell<usize>,
     file: Window,
     usual: Window,
 }
@@ -556,34 +609,24 @@ impl Pointers {
             return Link::build(builder, "Puntero de Windows", address);
         }
         let size = builder.slider("Tamaño", (1, Pointer::LARGEST as i32));
-        let color = builder.choice("Color", POINTER_COLOR);
-        let names = POINTER_COLORS.iter().map(|color| color.0);
-        fill_list(color, names.chain([CUSTOM]));
-        builder.button("Elegir otro color…", OTHER_POINTER_COLOR);
+        let color = Swatches::build(builder, "Color", POINTER_COLOR, &POINTER_COLORS);
         builder.heading("Punteros personalizados");
-        let which = builder.choice("Tipo de puntero", WHICH_POINTER);
-        fill_list(which, POINTERS.iter().map(|pointer| pointer.1));
-        which.send(cb::SET_SELECTED, 0, 0);
-        let file = builder.row("Archivo", "");
-        let buttons = builder.buttons(&[
-            ("Buscar…", POINTER_FILE),
-            ("Restablecer", USUAL_POINTER),
-            ("Restablecer todos", ALL_USUAL_POINTERS),
-        ]);
+        let name = builder.row("Tipo de puntero", "");
+        let shapes = builder.grid(WHICH_POINTER, Size::Pointer);
+        let buttons = [("Examinar…", POINTER_FILE), ("Restablecer", USUAL_POINTER)];
+        let (file, buttons) = builder.row_with_buttons("Archivo", "", &buttons);
+        builder.button("Restablecer todos", ALL_USUAL_POINTERS);
         let page = Self {
             size,
             color,
-            which,
+            name,
+            shapes,
+            which: Cell::new(0),
             file,
             usual: buttons[1],
         };
         page.refresh();
         Box::new(page)
-    }
-
-    fn which(&self) -> usize {
-        let row = self.which.send(cb::GET_SELECTED, 0, 0);
-        usize::try_from(row).unwrap_or(0).min(POINTERS.len() - 1)
     }
 }
 
@@ -592,8 +635,16 @@ impl Custom for Pointers {
         let look = Look::read();
         let size = look.pointer.size as i32;
         self.size.show(size, &size.to_string());
-        choose(self.color, row_of(&POINTER_COLORS, look.pointer.fill));
-        let file = &look.cursors[self.which()];
+        self.color.show(look.pointer.fill);
+        let which = self.which.get();
+        let tiles = (0..).zip(POINTERS.iter().zip(&look.cursors));
+        let tiles = tiles
+            .map(|(at, ((_, name), file))| Tile::new(*name, grid::Look::Pointer(file.clone(), at)));
+        self.shapes.show(tiles.collect(), Some(which));
+        // Those of the system have the size and the color of now.
+        self.shapes.window.repaint();
+        self.name.set_text(POINTERS[which].1);
+        let file = &look.cursors[which];
         // Only its name: with the folder it would not fit.
         self.file.set_text(match file.rsplit('\\').next() {
             None | Some("") => "Predeterminado",
@@ -610,25 +661,26 @@ impl Custom for Pointers {
     }
 
     fn command(&self, window: Window, id: u16, notice: u16) -> bool {
-        match id {
-            POINTER_COLOR | WHICH_POINTER => return cb::has_chosen(notice),
-            _ if notice != 0 => return false,
-            OTHER_POINTER_COLOR => {
+        let which = self.which.get();
+        match (id, notice) {
+            (POINTER_COLOR, grid::OTHER) => {
                 if let Some(color) = choose_color(window, Look::read().pointer.fill) {
                     change(window, |look| look.pointer = look.pointer.painted(color));
                 }
             }
-            POINTER_FILE => {
+            (POINTER_COLOR, _) => return cb::has_chosen(notice),
+            (WHICH_POINTER, _) => {
+                if let Some(at) = self.shapes.chosen() {
+                    self.which.set(at);
+                }
+            }
+            (POINTER_FILE, 0) => {
                 if let Some(path) = choose_file(window, "Punteros", "*.cur;*.ani") {
-                    let which = self.which();
                     change(window, |look| look.cursors[which] = path);
                 }
             }
-            USUAL_POINTER => {
-                let which = self.which();
-                change(window, |look| look.cursors[which].clear());
-            }
-            ALL_USUAL_POINTERS => {
+            (USUAL_POINTER, 0) => change(window, |look| look.cursors[which].clear()),
+            (ALL_USUAL_POINTERS, 0) => {
                 change(window, |look| {
                     look.cursors.iter_mut().for_each(String::clear);
                 });
@@ -640,13 +692,8 @@ impl Custom for Pointers {
     }
 
     fn apply(&self) -> Result<(), String> {
-        let color = chosen(self.color).and_then(|row| POINTER_COLORS.get(row));
-        let result = match color {
-            Some(&(_, color)) => Look::change(|look| {
-                if look.pointer.fill != color {
-                    look.pointer = look.pointer.painted(color);
-                }
-            }),
+        let result = match self.color.chosen() {
+            Some(color) => Look::change(|look| look.pointer = look.pointer.painted(color)),
             None => Ok(()),
         };
         self.refresh();
@@ -678,6 +725,10 @@ mod tests {
         assert!(row_of(&COLORS, usual.color) < COLORS.len());
         assert_eq!(row_of(&ACCENTS, usual.accent), 0);
         assert_eq!(row_of(&POINTER_COLORS, usual.pointer.fill), 0);
+        // The one that is not in the list has its own tile, before the one to choose another.
+        let (tiles, at) = swatches(&COLORS, 0x12_3456);
+        assert_eq!((tiles.len(), at), (COLORS.len() + 2, COLORS.len()));
+        assert_eq!(tiles[at].look, grid::Look::Color(0x12_3456));
         assert!(INTERVALS.iter().any(|one| one.1 == usual.seconds));
     }
 }

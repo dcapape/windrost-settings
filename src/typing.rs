@@ -232,11 +232,7 @@ pub struct Aids {
 
 impl Aids {
     pub fn build(builder: &mut Builder) -> Self {
-        let mut check = |name: &str, text: &str, id: u16| {
-            let control = builder.check(name, id);
-            control.set_text(text);
-            control
-        };
+        let mut check = |name: &str, text: &str, id: u16| builder.switch(name, id, text);
         let sticky = check(
             "Teclas especiales",
             "Usar Mayús, Ctrl, Alt y Windows sin mantenerlas pulsadas",

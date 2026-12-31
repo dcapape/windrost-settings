@@ -228,7 +228,8 @@ impl Page {
                 smallest: builder.field("Tamaño inicial (MB)", SMALLEST),
                 largest: builder.field("Tamaño máximo (MB)", LARGEST),
                 save: {
-                    builder.note("El sistema usa este archivo cuando falta memoria. Los cambios se aplican al reiniciar.");
+                    builder.note("El sistema usa este archivo cuando falta memoria.");
+                    builder.note("Los cambios se aplican al reiniciar.");
                     builder.button("Guardar", SAVE)
                 },
             };

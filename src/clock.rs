@@ -24,7 +24,7 @@ impl Clock {
     pub fn build(builder: &mut Builder) -> Self {
         let now = builder.row("Ahora", "");
         let choice = builder.choice("Zona horaria", ZONE);
-        let daylight = builder.check("Horario de verano", DAYLIGHT);
+        let daylight = builder.switch("Horario de verano", DAYLIGHT, "");
         let extras = crate::system::is_mi_os().then(|| Extras::build(builder));
         if extras.is_none() {
             builder.button("Más opciones en Windows", MORE);

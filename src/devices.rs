@@ -161,8 +161,7 @@ impl Page {
         };
         let shown = &page.shown;
         if is_mi_os && shown.power != Power::Missing {
-            let is_on = builder.check("Bluetooth", IS_ON);
-            is_on.set_text("Activado");
+            let is_on = builder.switch("Bluetooth", IS_ON, "Activado");
             is_on.send(cb::SET_CHECK, (shown.power != Power::Off).into(), 0);
             page.is_on = Some(is_on);
         }
@@ -213,7 +212,7 @@ impl Page {
             if is_mi_os && (device.is_useful || device.is_connected) {
                 buttons.push((change, id));
             }
-            for button in builder.row_with_buttons(&device.name, state, &buttons) {
+            for button in builder.row_with_buttons(&device.name, state, &buttons).1 {
                 button.enable(shown.state.working.is_none());
             }
         }
@@ -288,7 +287,8 @@ impl NewDevice {
             for (index, device) in shown.devices.iter().enumerate() {
                 let state = shown.work(device).map_or("", describe);
                 let id = DEVICES + 2 * index as u16;
-                let buttons = builder.row_with_buttons(&device.name, state, &[("Emparejar", id)]);
+                let (_, buttons) =
+                    builder.row_with_buttons(&device.name, state, &[("Emparejar", id)]);
                 buttons[0].enable(shown.state.working.is_none());
             }
             match shown.state.is_searching {

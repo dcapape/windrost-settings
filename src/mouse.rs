@@ -111,8 +111,7 @@ pub struct Page {
 impl Page {
     pub fn build(builder: &mut Builder) -> Self {
         let speed = builder.slider("Velocidad", SPEEDS);
-        let precise = builder.check("", PRECISE);
-        precise.set_text("Mejorar la precisión del puntero");
+        let precise = builder.switch("", PRECISE, "Mejorar la precisión del puntero");
         let touchpad = touchpad(None).map(|_| builder.slider("Panel táctil", SPEEDS));
         let button = builder.choice("Botón principal", BUTTON);
         for name in ["Izquierdo", "Derecho"] {

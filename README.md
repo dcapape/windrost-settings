@@ -1,8 +1,8 @@
 # Windrost Settings
 
 The settings of the system in one plain window: a tree with a few pages, where only the branch in use
-is open, and nothing else to load. It is a native Win32 program written in Rust, with no
-dependencies, in a single file of less than a megabyte.
+is open, a box that finds pages by what they have (Ctrl+F), and nothing else to load. It is a native
+Win32 program written in Rust, with no dependencies, in a single file of little more than a megabyte.
 
 It works on Windows 10 (1709 or later) and 11, and it is the settings window of windrost, an operating
 system that runs Windows programs. Its interface is in Spanish.
@@ -49,6 +49,10 @@ system that runs Windows programs. Its interface is in Spanish.
 same functions as any other program: `SetDynamicTimeZoneInformation`, `SetUserGeoName` and
 `SetLocaleInfoW`. The addresses and the proxy are the exception: half of an address would leave the
 computer without a network, so they have a **Guardar** button. So does the page file.
+
+The switches, the grids of colors, pictures, themes and pointers, and the tree are the controls of the
+system: a check box, a list and a tree, of which the window only draws the look. The keyboard does the
+same in them as in any other program.
 
 The network is changed with `netsh` and `ipconfig`, on both systems, and only what is different. That
 needs an administrator: the window asks for permission when saving, and not before. The proxy belongs

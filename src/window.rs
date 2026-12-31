@@ -1,17 +1,23 @@
 //! The window: the tree of pages on the left and the chosen one on the right.
 
+use crate::grid::{self, Grid, Size, Told};
 use crate::native::*;
+use crate::shape::{Colors, Switch, rounded};
 use crate::tree::{Header, Notice, Tree};
 use crate::{
     CLASS, Page, TITLE, about, address, bar, bluetooth, cards, clock, devices, formats, languages,
-    memory, mouse, netsh, personal, proxy, region, screen, themes, typing, volume, wifi, wireless,
+    memory, mouse, netsh, personal, proxy, region, screen, search, themes, typing, volume, wifi,
+    wireless,
 };
 use std::cell::{Cell, OnceCell, RefCell};
+use std::rc::Rc;
 
 /// The measures are for a screen at 100 %, and are multiplied by the scale of the one it is on.
-const SIZE: (i32, i32) = (760, 560);
+const SIZE: (i32, i32) = (800, 620);
 const SMALLEST: (i32, i32) = (540, 340);
 const TREE_WIDTH: i32 = 190;
+/// Below the box to search.
+const TREE_TOP: i32 = 44;
 const TREE_ROW: i32 = 32;
 /// Where the title of the page and its controls start.
 const TITLE_TOP: i32 = 14;
@@ -27,6 +33,7 @@ const BUTTON_HEIGHT: i32 = 26;
 const BUTTON_GAP: i32 = 12;
 
 mod id {
+    pub const SEARCH: u16 = 99;
     pub const TREE: u16 = 100;
     /// The names of what is shown, which are written in gray.
     pub const LABEL: u16 = 101;
@@ -68,8 +75,19 @@ pub trait Custom {
 
     fn slide(&self) {}
 
+    /// Whether other controls are needed for what there is now.
+    fn is_outdated(&self) -> bool {
+        false
+    }
+
     fn apply(&self) -> Result<(), String> {
         Ok(())
+    }
+}
+
+impl Placed {
+    fn grows(&self) -> bool {
+        matches!(self.kind, Placing::Lines | Placing::Grid(_))
     }
 }
 
@@ -107,8 +125,35 @@ struct Placed {
     y: i32,
     width: Option<i32>,
     height: i32,
-    /// It is as tall as the lines it has, and moves what is below.
-    is_lines: bool,
+    kind: Placing,
+}
+
+/// What is special about a control. Those that grow move what is below.
+enum Placing {
+    Normal,
+    /// It is as tall as the lines it has.
+    Lines,
+    /// As its rows, which depend on the width.
+    Grid(Rc<Grid>),
+    /// A check box that is drawn as a switch.
+    Switch,
+}
+
+/// A group of controls with a background, from where it starts to where it ends.
+#[derive(Clone, Copy)]
+struct Card {
+    top: i32,
+    bottom: i32,
+}
+
+impl Card {
+    /// What there is between its edge and what it has.
+    const TOP: i32 = 6;
+    const BOTTOM: i32 = 8;
+    const SIDE: i32 = 12;
+    /// Between one and the next.
+    const GAP: i32 = 8;
+    const RADIUS: i32 = 6;
 }
 
 /// A control that slides along a line, and what it is worth written next to it.
@@ -141,6 +186,9 @@ pub struct Builder<'a> {
     placed: Vec<Placed>,
     y: i32,
     is_after_heading: bool,
+    cards: Vec<Card>,
+    /// Where the current one starts.
+    card: Option<i32>,
 }
 
 impl Builder<'_> {
@@ -160,15 +208,31 @@ impl Builder<'_> {
     ) -> Window {
         let control = self.window.control(class, text, style, id);
         control.send(wm::SET_FONT, self.fonts.text, 0);
+        self.card.get_or_insert(self.y);
         self.placed.push(Placed {
             control,
             x,
             y,
             width,
             height,
-            is_lines: false,
+            kind: Placing::Normal,
         });
         control
+    }
+
+    fn end_card(&mut self) {
+        if let Some(top) = self.card.take() {
+            let bottom = self.y;
+            self.cards.push(Card { top, bottom });
+        }
+    }
+
+    /// What comes next goes in another card.
+    pub fn separate(&mut self) {
+        if self.card.is_some() {
+            self.end_card();
+            self.y += Card::BOTTOM + Card::GAP + Card::TOP;
+        }
     }
 
     fn label(&mut self, name: &str) {
@@ -201,12 +265,12 @@ impl Builder<'_> {
         name: &str,
         value: &str,
         buttons: &[(&str, u16)],
-    ) -> Vec<Window> {
+    ) -> (Window, Vec<Window>) {
         /// What there is for the value: the longest one is «Desconectando…».
         const WIDTH: i32 = 110;
         self.label(name);
         let what = ("STATIC", value, TEXT_STYLE, id::TEXT);
-        self.add(what, (VALUE, self.y), (Some(WIDTH), ROW));
+        let value = self.add(what, (VALUE, self.y), (Some(WIDTH), ROW));
         let mut x = VALUE + WIDTH + 8;
         let mut added = Vec::new();
         for &(text, id) in buttons {
@@ -215,7 +279,7 @@ impl Builder<'_> {
             x += width + 8;
         }
         self.y += ROW;
-        added
+        (value, added)
     }
 
     /// A name and a drop-down list.
@@ -241,6 +305,43 @@ impl Builder<'_> {
         control
     }
 
+    /// The same for what is applied as soon as it changes: it is seen as a switch, with `text` next to
+    /// it.
+    pub fn switch(&mut self, name: &str, id: u16, text: &str) -> Window {
+        let control = self.check(name, id);
+        control.set_text(text);
+        if let Some(placed) = self.placed.last_mut() {
+            placed.kind = Placing::Switch;
+        }
+        control
+    }
+
+    /// A grid of tiles to choose one, as wide as the page.
+    pub fn grid(&mut self, id: u16, size: Size) -> Rc<Grid> {
+        const BELOW: i32 = 4;
+        let grid = Rc::new(Grid::new(self.window, id, size, self.dpi));
+        grid.window.send(wm::SET_FONT, self.fonts.text, 0);
+        self.card.get_or_insert(self.y);
+        self.placed.push(Placed {
+            control: grid.window,
+            x: 0,
+            y: self.y,
+            width: None,
+            height: 0,
+            kind: Placing::Grid(grid.clone()),
+        });
+        self.y += BELOW;
+        grid
+    }
+
+    /// What the option that has just been added does, below it.
+    pub fn hint(&mut self, text: &str) {
+        const HEIGHT: i32 = 18;
+        let what = ("STATIC", text, TEXT_STYLE, id::LABEL);
+        self.add(what, (VALUE, self.y - 6), (None, HEIGHT));
+        self.y += HEIGHT - 4;
+    }
+
     /// A name and several lines, as many as its text has.
     pub fn lines(&mut self, name: &str) -> Window {
         /// `SS_NOPREFIX`: the others are only for one line.
@@ -250,7 +351,7 @@ impl Builder<'_> {
         let at = (VALUE, self.y + (ROW - LINE) / 2);
         let control = self.add(("STATIC", "", STYLE, id::TEXT), at, (None, LINE));
         if let Some(placed) = self.placed.last_mut() {
-            placed.is_lines = true;
+            placed.kind = Placing::Lines;
         }
         self.y += ROW;
         control
@@ -307,8 +408,13 @@ impl Builder<'_> {
     /// The name of what comes next.
     pub fn heading(&mut self, text: &str) {
         const BEFORE: i32 = 16;
+        self.end_card();
         let what = ("STATIC", text, TEXT_STYLE, id::TEXT);
-        self.add(what, (0, self.y + BEFORE), (None, ROW));
+        // It ends before the edge of the card, so as not to cover it.
+        let height = ROW - Card::TOP - 2;
+        self.add(what, (0, self.y + BEFORE), (None, height));
+        // It is outside of the card of what it names.
+        self.card = None;
         self.y += BEFORE + ROW;
         self.is_after_heading = true;
     }
@@ -364,6 +470,8 @@ enum Waiting {
 
 struct App {
     window: Window,
+    /// The box to search, above the tree.
+    search: Window,
     tree: Tree,
     title: Window,
     page: Cell<Page>,
@@ -374,8 +482,9 @@ struct App {
     placed: RefCell<Vec<Placed>>,
     /// How much the page takes up, and how much of it has been left above.
     height: Cell<i32>,
-    /// The lines that go after the first ones.
-    more_lines: RefCell<Vec<i32>>,
+    /// How much each control that grows takes up now.
+    more: RefCell<Vec<i32>>,
+    cards: RefCell<Vec<Card>>,
     scroll: Cell<i32>,
     dpi: Cell<u32>,
     fonts: RefCell<Fonts>,
@@ -399,6 +508,10 @@ impl App {
         // The focus cannot stay on something that is going to disappear.
         self.tree.window.focus();
         self.page.set(page);
+        if !self.tree.has(page.row()) {
+            // What is written does not find it.
+            self.search.set_text("");
+        }
         self.tree.select(page.row());
         self.title.set_text(page.title());
         // What is being asked for stays. The others end before the new one starts.
@@ -406,7 +519,11 @@ impl App {
             Some(Content::Wifi(before)) if page == Page::Wifi => Some(before),
             _ => None,
         };
-        self.tree.open_only(page.branch().row());
+        if self.is_searching() {
+            // There, the rows are not inside others.
+        } else {
+            self.tree.open_only(page.branch().row());
+        }
         self.is_sliding.set(false);
         for placed in self.placed.take() {
             placed.control.destroy();
@@ -419,6 +536,8 @@ impl App {
             placed: Vec::new(),
             y: 0,
             is_after_heading: false,
+            cards: Vec::new(),
+            card: None,
         };
         let content = match page {
             Page::Clock => Content::Clock(clock::Clock::build(&mut builder)),
@@ -454,60 +573,310 @@ impl App {
             Page::System => Content::System(memory::Page::build(&mut builder)),
             Page::About => Content::About(about::About::build(&mut builder)),
         };
+        builder.end_card();
         self.height.set(TOP + builder.y + MARGIN);
+        *self.cards.borrow_mut() = builder.cards;
         self.scroll.set(0);
         *self.placed.borrow_mut() = builder.placed;
         *self.content.borrow_mut() = Some(content);
-        self.more_lines.take();
+        self.more.take();
+        self.set_back();
         self.place();
         self.adapt();
+        self.window.repaint();
     }
 
-    /// The top and the height of each control, with the lines there are now.
+    /// The same page again, with what it needs now. The keyboard stays where it was.
+    fn rebuild(&self) {
+        let before = focused();
+        let is_placed = |control: Window| {
+            let placed = self.placed.borrow();
+            placed.iter().any(|placed| placed.control == control)
+        };
+        let id = is_placed(before).then(|| before.id());
+        self.show(self.page.get());
+        let Some(id) = id else {
+            before.focus();
+            return;
+        };
+        let placed = self.placed.borrow();
+        let same = placed.iter().map(|placed| placed.control);
+        let same = same.into_iter().find(|control| control.id() == id);
+        drop(placed);
+        if let Some(same) = same {
+            same.focus();
+        }
+    }
+
+    /// If the page has changed so much that it needs other controls, it is built again. If not, it is
+    /// left as tall as what it has.
+    fn renew(&self) {
+        let is_outdated = match self.content.try_borrow() {
+            Ok(content) => match &*content {
+                Some(Content::Custom(page)) => page.is_outdated(),
+                _ => false,
+            },
+            Err(_) => return,
+        };
+        if is_outdated {
+            self.rebuild();
+        } else {
+            self.adapt();
+        }
+    }
+
+    fn is_searching(&self) -> bool {
+        !self.search.text().trim().is_empty()
+    }
+
+    /// Leaves in the tree the pages that have what is written.
+    fn filter(&self) {
+        let pages = Page::shown();
+        let text = self.search.text();
+        if self.is_searching() {
+            let found = search::find(pages, &text);
+            let rows = found.iter().map(|page| (page.row(), None, page.title()));
+            self.tree.fill(rows);
+        } else {
+            self.fill_tree();
+            self.tree.open_only(self.page.get().branch().row());
+        }
+        self.tree.select(self.page.get().row());
+    }
+
+    fn fill_tree(&self) {
+        let rows = Page::shown()
+            .iter()
+            .map(|page| (page.row(), page.parent().map(Page::row), page.title()));
+        self.tree.fill(rows);
+    }
+
+    /// A key, or a turn of the wheel, before the control it is for.
+    fn is_handled(&self, control: Window, message: u32, w: usize) -> bool {
+        const KEY_DOWN: u32 = 0x100;
+        const RETURN: usize = 0x0D;
+        const ESCAPE: usize = 0x1B;
+        const DOWN: usize = 0x28;
+        const F: usize = 0x46;
+        const SELECT_ALL: u32 = 0xB1;
+        let grid = self.grid(control);
+        match (message, w) {
+            // The grids are whole: what moves is the page.
+            (wm::WHEEL, _) if grid.is_some() => _ = self.window.send(message, w, 0),
+            (KEY_DOWN, RETURN) if grid.as_ref().is_some_and(|grid| grid.is_on_other()) => {
+                self.window.post(wm::OTHER, control.id().into(), 0);
+            }
+            (KEY_DOWN, F) if has_control_key() => {
+                self.search.focus();
+                self.search.send(SELECT_ALL, 0, -1);
+            }
+            (KEY_DOWN, RETURN) if control == self.search && self.is_searching() => {
+                let found = search::find(Page::shown(), &self.search.text());
+                if let Some(&page) = found.first() {
+                    self.show(page);
+                }
+            }
+            (KEY_DOWN, DOWN) if control == self.search => self.tree.window.focus(),
+            (KEY_DOWN, ESCAPE) if control == self.search => self.search.set_text(""),
+            _ => return false,
+        }
+        true
+    }
+
+    /// The grid of the page that is that control.
+    fn grid(&self, control: Window) -> Option<Rc<Grid>> {
+        let placed = self.placed.try_borrow().ok()?;
+        placed.iter().find_map(|placed| match &placed.kind {
+            Placing::Grid(grid) if grid.window == control => Some(grid.clone()),
+            _ => None,
+        })
+    }
+
+    /// Gives the grids the color of the card they are in.
+    fn set_back(&self) {
+        for placed in self.placed.borrow().iter() {
+            if let Placing::Grid(grid) = &placed.kind {
+                grid.set_back(card_color());
+            }
+        }
+    }
+
+    /// The place of a card in the window.
+    fn area_of(&self, card: Card, right: i32) -> Rect {
+        // What has grown above it, and inside.
+        let more = self.more.borrow();
+        let placed = self.placed.borrow();
+        let growing = || placed.iter().filter(|placed| placed.grows()).zip(&*more);
+        let before = |y: i32| -> i32 {
+            let above = growing().filter(|(placed, _)| placed.y < y);
+            above.map(|(_, more)| *more).sum()
+        };
+        let top = self.scaled(TOP) - self.scroll.get();
+        Rect {
+            left: self.scaled(TREE_WIDTH + 1 + MARGIN - Card::SIDE),
+            top: top + self.scaled(card.top - Card::TOP) + before(card.top),
+            right: right - self.scaled(MARGIN - Card::SIDE),
+            bottom: top + self.scaled(card.bottom + Card::BOTTOM) + before(card.bottom),
+        }
+    }
+
+    fn draw_cards(&self, context: usize) {
+        let color = card_color();
+        let back = system_color(color::WINDOW);
+        let line = match (is_plain(), is_dark()) {
+            (true, _) => 0xE5_E5E5,
+            (_, true) => 0x38_3838,
+            // Without a color of its own, the line is what is seen.
+            _ => system_color(color::WINDOW_TEXT),
+        };
+        let colors = Colors {
+            inside: color,
+            line,
+            behind: back,
+        };
+        let right = self.window.client().right;
+        for &card in self.cards.borrow().iter() {
+            let area = self.area_of(card, right);
+            let thickness = self.scaled(1).max(1);
+            rounded(context, area, self.scaled(Card::RADIUS), thickness, colors);
+        }
+    }
+
+    /// Whether a control is in a card, and so has its color.
+    fn is_in_card(&self, control: Window) -> bool {
+        let Ok(placed) = self.placed.try_borrow() else {
+            return false;
+        };
+        let y = placed.iter().find(|placed| placed.control == control);
+        let y = y.map(|placed| placed.y);
+        let cards = self.cards.borrow();
+        y.is_some_and(|y| {
+            let mut cards = cards.iter();
+            cards.any(|card| (card.top..card.bottom).contains(&y))
+        })
+    }
+
+    /// Draws a check box as a switch, if it is one of those.
+    fn draw_switch(&self, notice: *const Header) -> Option<isize> {
+        /// `NMCUSTOMDRAW`.
+        #[repr(C)]
+        struct Drawing {
+            header: Header,
+            stage: u32,
+            context: usize,
+            area: Rect,
+            item: usize,
+            state: u32,
+        }
+        const CUSTOM_DRAW: i32 = -12;
+        const BEFORE: u32 = 1;
+        const DISABLED: u32 = 0x4;
+        const FOCUS: u32 = 0x10;
+        const SKIP: isize = 4;
+        // SAFETY: with that code, it is the whole of it.
+        let drawing = unsafe {
+            if (*notice).code != CUSTOM_DRAW {
+                return None;
+            }
+            &*notice.cast::<Drawing>()
+        };
+        let control = Window(drawing.header.window);
+        let placed = self.placed.try_borrow().ok()?;
+        let is_this = |placed: &Placed| placed.control == control;
+        let found = placed.iter().find(|placed| is_this(placed))?;
+        if !matches!(found.kind, Placing::Switch) {
+            return None;
+        }
+        if drawing.stage != BEFORE {
+            return Some(0);
+        }
+        let switch = Switch {
+            context: drawing.context,
+            control,
+            area: control.client(),
+            font: self.fonts.borrow().text,
+            dpi: self.dpi.get(),
+            behind: card_color(),
+            is_enabled: drawing.state & DISABLED == 0,
+            has_focus: drawing.state & FOCUS != 0,
+        };
+        switch.draw();
+        Some(SKIP)
+    }
+
+    /// The top and the height of each control in pixels, with what those that grow take up now.
     fn tops(&self) -> Vec<(i32, i32)> {
-        let more = self.more_lines.borrow();
+        let more = self.more.borrow();
         let mut more = more.iter();
         let mut below = 0;
         let placed = self.placed.borrow();
         let tops = placed.iter().map(|placed| {
-            let y = placed.y + below;
-            let own = match placed.is_lines {
-                true => LINE * more.next().copied().unwrap_or_default(),
+            let y = self.scaled(placed.y) + below;
+            let own = match placed.grows() {
+                true => more.next().copied().unwrap_or_default(),
                 false => 0,
             };
             below += own;
-            (y, placed.height + own)
+            (y, self.scaled(placed.height) + own)
         });
         tops.collect()
     }
 
-    /// Makes room for the lines there are now.
-    fn adapt(&self) {
+    /// Where the controls of the page start and end, from left to right.
+    fn sides(&self) -> (i32, i32) {
+        let left = self.scaled(TREE_WIDTH + 1 + MARGIN);
+        (left, self.window.client().right - self.scaled(MARGIN))
+    }
+
+    /// How much what grows takes up now.
+    fn measure(&self) -> Vec<i32> {
+        let (left, end) = self.sides();
         let placed = self.placed.borrow();
-        let lines = placed.iter().filter(|placed| placed.is_lines);
-        let more = lines.map(|placed| placed.control.text().matches('\n').count() as i32);
-        let more: Vec<i32> = more.collect();
-        drop(placed);
-        if *self.more_lines.borrow() != more {
-            *self.more_lines.borrow_mut() = more;
+        let more = placed.iter().filter_map(|placed| match &placed.kind {
+            Placing::Lines => {
+                let lines = placed.control.text().matches('\n').count();
+                Some(self.scaled(LINE * lines as i32))
+            }
+            Placing::Grid(grid) => Some(grid.height(end - left)),
+            Placing::Normal | Placing::Switch => None,
+        });
+        more.collect()
+    }
+
+    /// Makes room for what there is now.
+    fn adapt(&self) {
+        if *self.more.borrow() != self.measure() {
             self.place();
             self.window.repaint();
         }
     }
 
     fn place(&self) {
-        let more: i32 = self.more_lines.borrow().iter().sum();
-        let height = self.scaled(self.height.get() + LINE * more);
-        let page = self.window.client().bottom;
-        let scroll = self.scroll.get().clamp(0, (height - page).max(0));
-        self.scroll.set(scroll);
-        self.window.set_scroll(height, page, scroll);
-        // The bar may have appeared or gone away.
+        // The bar may appear or go away, and then there is another width.
+        for _ in 0..2 {
+            let width = self.window.client().right;
+            let more = self.measure();
+            let height = self.scaled(self.height.get()) + more.iter().sum::<i32>();
+            *self.more.borrow_mut() = more;
+            let page = self.window.client().bottom;
+            let scroll = self.scroll.get().clamp(0, (height - page).max(0));
+            self.scroll.set(scroll);
+            self.window.set_scroll(height, page, scroll);
+            if self.window.client().right == width {
+                break;
+            }
+        }
+        let scroll = self.scroll.get();
         let client = self.window.client();
-        let left = self.scaled(TREE_WIDTH + 1 + MARGIN);
-        let end = client.right - self.scaled(MARGIN);
-        let tree_top = self.scaled(6);
+        let (left, end) = self.sides();
+        let tree_top = self.scaled(TREE_TOP);
         let tree_width = self.scaled(TREE_WIDTH);
+        self.search.place(
+            self.scaled(8),
+            self.scaled(10),
+            tree_width - self.scaled(16),
+            self.scaled(24),
+        );
         let tree = self.tree.window;
         tree.place(0, tree_top, tree_width, client.bottom - tree_top);
         let title_top = self.scaled(TITLE_TOP) - scroll;
@@ -517,9 +886,7 @@ impl App {
         for (placed, (y, height)) in self.placed.borrow().iter().zip(self.tops()) {
             let x = left + self.scaled(placed.x);
             let width = placed.width.map_or(end - x, |width| self.scaled(width));
-            let height = self.scaled(height);
-            let y = top + self.scaled(y);
-            placed.control.place(x, y, width, height);
+            placed.control.place(x, top + y, width, height);
         }
     }
 
@@ -557,14 +924,22 @@ impl App {
             let placed = self.placed.borrow();
             let at = placed.iter().position(|placed| placed.control == focused);
             // The height of a list is that of when it is open.
-            at.map(|at| self.tops()[at])
-                .map(|(y, height)| (y, height.min(ROW)))
+            at.map(|at| {
+                let (y, height) = self.tops()[at];
+                match &placed[at].kind {
+                    Placing::Grid(grid) => {
+                        let (top, bottom) = grid.focused_row();
+                        (y + top, bottom - top)
+                    }
+                    _ => (y, height.min(self.scaled(ROW))),
+                }
+            })
         };
         let Some((y, height)) = found else {
             return;
         };
-        let top = self.scaled(TOP + y);
-        let bottom = top + self.scaled(height);
+        let top = self.scaled(TOP) + y;
+        let bottom = top + height;
         let scroll = self.scroll.get();
         if top - margin < scroll {
             self.scroll_to(top - margin);
@@ -581,8 +956,12 @@ impl App {
         let fonts = Fonts::load(dpi);
         self.title.send(wm::SET_FONT, fonts.title, 0);
         self.tree.window.send(wm::SET_FONT, fonts.text, 0);
+        self.search.send(wm::SET_FONT, fonts.text, 0);
         for placed in self.placed.borrow().iter() {
             placed.control.send(wm::SET_FONT, fonts.text, 0);
+            if let Placing::Grid(grid) = &placed.kind {
+                grid.set_scale(dpi);
+            }
         }
         // The old ones are deleted here, when nobody uses them.
         *self.fonts.borrow_mut() = fonts;
@@ -672,6 +1051,11 @@ impl App {
             }
             None => false,
         };
+        let is_custom = matches!(&*content, Some(Content::Custom(_)));
+        drop(content);
+        if is_custom {
+            self.renew();
+        }
         if has_chosen && self.waiting.get() == Waiting::Nothing {
             self.waiting.set(Waiting::Choice);
             self.window.post(wm::CHOSEN, 0, 0);
@@ -872,6 +1256,23 @@ fn is_dark() -> bool {
     system_color(color::WINDOW) == DARK_WINDOW
 }
 
+/// The background of the cards. The contrast themes have only one, and there it is a line that is
+/// seen.
+fn card_color() -> u32 {
+    const LIGHT: u32 = 0xF6_F6F6;
+    const DARK: u32 = 0x2B_2B2B;
+    match (is_plain(), is_dark()) {
+        (true, _) => LIGHT,
+        (_, true) => DARK,
+        _ => system_color(color::WINDOW),
+    }
+}
+
+/// The messages that do not reach the control they are for.
+pub fn is_handled(control: Window, message: u32, w: usize) -> bool {
+    app().is_some_and(|app| app.is_handled(control, message, w))
+}
+
 /// For when the focus moves with the keys.
 pub fn show_focused() {
     if let Some(app) = app() {
@@ -891,12 +1292,16 @@ pub fn open(page: Page) -> bool {
         return false;
     };
     let dpi = window.dpi();
-    let tree = Tree::new(window, id::TREE);
-    for page in Page::shown() {
-        tree.add(page.parent().map(Page::row), page.title(), page.icon());
-    }
+    // It is created first so that the tab key goes through it before the tree.
+    const SCROLLS: u32 = 0x80;
+    const SET_CUE: u32 = 0x1501;
+    let search = window.control("EDIT", "", SCROLLS | ws::TAB_STOP, id::SEARCH);
+    search.send(SET_CUE, 1, wide("Buscar").as_ptr() as isize);
+    let icons = Page::shown().iter().map(|page| page.icon()).collect();
+    let tree = Tree::new(window, id::TREE, icons);
     let app: &'static App = Box::leak(Box::new(App {
         window,
+        search,
         tree,
         title: window.control("STATIC", "", TEXT_STYLE, id::TEXT),
         page: Cell::new(page),
@@ -905,13 +1310,15 @@ pub fn open(page: Page) -> bool {
         is_sliding: Cell::new(false),
         placed: RefCell::default(),
         height: Cell::new(0),
-        more_lines: RefCell::default(),
+        more: RefCell::default(),
+        cards: RefCell::default(),
         scroll: Cell::new(0),
         dpi: Cell::new(dpi),
         fonts: RefCell::new(Fonts::load(dpi)),
     }));
     APP.with(|own| _ = own.set(app));
     app.set_scale(dpi);
+    app.fill_tree();
     let area = window.area();
     let (width, height) = (app.scaled(SIZE.0), app.scaled(SIZE.1));
     window.place(area.left, area.top, width, height);
@@ -934,7 +1341,11 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
             screen::undo();
             quit();
         }
-        wm::SIZE => app.place(),
+        wm::SIZE => {
+            app.place();
+            // The cards are as wide as the page.
+            app.window.repaint();
+        }
         wm::ERASE => {
             let result = default();
             let client = app.window.client();
@@ -945,6 +1356,7 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
                 ..client
             };
             fill(w, line, system_color(color::LINE));
+            app.draw_cards(w);
             return result;
         }
         wm::SIZE_LIMITS => {
@@ -959,7 +1371,20 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
                 let notice = l as *const Notice;
                 let header = l as *const Header;
                 if (*header).window != app.tree.window.0 {
-                    return default();
+                    if let Some(grid) = app.grid(Window((*header).window)) {
+                        match grid.told(header) {
+                            Told::Nothing => {}
+                            Told::Answer(answer) => return answer,
+                            Told::Chosen => app.command(grid.id, grid::CHOSEN),
+                            // Later, because the list is not done with it yet.
+                            Told::Other => app.window.post(wm::OTHER, grid.id.into(), 0),
+                        }
+                        return 0;
+                    }
+                    return app.draw_switch(header).unwrap_or_else(default);
+                }
+                if app.tree.is_filling() {
+                    return 0;
                 }
                 if (*header).code == Notice::DOUBLE_CLICK {
                     // The first click may have moved the rows: the second one is not for the one
@@ -996,20 +1421,43 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
         wm::COLOR_STATIC => {
             const GRAY: u32 = 0x57_5757;
             const LIGHT_GRAY: u32 = 0xB4_B4B4;
-            let is_label = Window(l as usize).id() == id::LABEL;
+            let control = Window(l as usize);
+            let is_label = control.id() == id::LABEL;
             let color = match is_label {
                 true if is_plain() => GRAY,
                 true if is_dark() => LIGHT_GRAY,
                 _ => system_color(color::WINDOW_TEXT),
             };
             set_text_color(w, color);
-            return system_brush(color::WINDOW) as isize;
+            return match app.is_in_card(control) {
+                true => brush_of(card_color()) as isize,
+                false => system_brush(color::WINDOW) as isize,
+            };
+        }
+        // What is seen around the round corners of the buttons.
+        wm::COLOR_BUTTON if app.is_in_card(Window(l as usize)) => {
+            set_text_color(w, system_color(color::WINDOW_TEXT));
+            return brush_of(card_color()) as isize;
+        }
+        wm::COMMAND if w as u16 == id::SEARCH => {
+            if (w >> 16) as u16 == field::CHANGED {
+                app.filter();
+            }
+        }
+        wm::OTHER => app.command(w as u16, grid::OTHER),
+        wm::THUMBNAIL => {
+            for placed in app.placed.borrow().iter() {
+                if let Placing::Grid(grid) = &placed.kind {
+                    grid.window.repaint();
+                }
+            }
         }
         wm::COMMAND => app.command(w as u16, (w >> 16) as u16),
         wm::TIMER => app.tick(),
         wm::TIME_CHANGE => app.refresh(),
         wm::SETTING_CHANGE => {
             app.refresh();
+            app.renew();
             return default();
         }
         wm::CHOSEN => {
@@ -1019,6 +1467,7 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
             if waiting == Waiting::ChoiceAndRefresh {
                 app.refresh();
             }
+            app.renew();
             if let Err(problem) = result {
                 app.window.error(&problem);
             }
@@ -1043,6 +1492,7 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
                 app.scaled(16),
                 is_plain() || is_dark(),
             );
+            app.set_back();
             app.window.repaint();
         }
         wm::DPI_CHANGED => {

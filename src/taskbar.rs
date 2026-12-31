@@ -67,12 +67,9 @@ pub struct Extras {
 
 impl Extras {
     pub fn build(builder: &mut Builder) -> Self {
-        let clock = builder.check("Reloj de la barra", CLOCK);
-        clock.set_text("Mostrar la hora y la fecha");
-        let seconds = builder.check("", SECONDS);
-        seconds.set_text("Mostrar los segundos");
-        let automatic = builder.check("Hora por Internet", AUTOMATIC);
-        automatic.set_text("Sincronizar al iniciar");
+        let clock = builder.switch("Reloj de la barra", CLOCK, "Mostrar la hora y la fecha");
+        let seconds = builder.switch("", SECONDS, "Mostrar los segundos");
+        let automatic = builder.switch("Hora por Internet", AUTOMATIC, "Sincronizar al iniciar");
         Self {
             clock,
             seconds,
