@@ -7,6 +7,14 @@ Win32 program written in Rust, with no dependencies, in a single file of little 
 It works on Windows 10 (1709 or later) and 11, and it is the settings window of windrost, an operating
 system that runs Windows programs. Its interface is in Spanish.
 
+| | |
+|---|---|
+| ![Background](screenshots/light/fondo.png) | ![Colors](screenshots/dark/colores.png) |
+| ![Themes](screenshots/light/personalizacion.png) | ![Pointer](screenshots/dark/puntero.png) |
+
+All the pages, in light and in dark, are in [`screenshots`](screenshots). They were taken in a virtual
+machine with windrost.
+
 ## Pages
 
 | Page | What it has | Opens with |

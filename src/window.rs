@@ -186,6 +186,8 @@ pub struct Builder<'a> {
     placed: Vec<Placed>,
     y: i32,
     is_after_heading: bool,
+    /// Where the last explanation ends.
+    note_end: Option<i32>,
     cards: Vec<Card>,
     /// Where the current one starts.
     card: Option<i32>,
@@ -311,6 +313,10 @@ impl Builder<'_> {
         let control = self.check(name, id);
         control.set_text(text);
         if let Some(placed) = self.placed.last_mut() {
+            // As tall as what is drawn, so as not to cover an explanation that goes below.
+            const HEIGHT: i32 = 24;
+            placed.y += (ROW - HEIGHT) / 2;
+            placed.height = HEIGHT;
             placed.kind = Placing::Switch;
         }
         control
@@ -338,7 +344,7 @@ impl Builder<'_> {
     pub fn hint(&mut self, text: &str) {
         const HEIGHT: i32 = 18;
         let what = ("STATIC", text, TEXT_STYLE, id::LABEL);
-        self.add(what, (VALUE, self.y - 6), (None, HEIGHT));
+        self.add(what, (VALUE, self.y - 5), (None, HEIGHT));
         self.y += HEIGHT - 4;
     }
 
@@ -397,12 +403,15 @@ impl Builder<'_> {
 
     /// An explanation, in gray, below what has just been added.
     pub fn note(&mut self, text: &str) {
-        self.add(
-            ("STATIC", text, TEXT_STYLE, id::LABEL),
-            (0, self.y),
-            (None, ROW),
-        );
+        const HEIGHT: i32 = 20;
+        // Several in a row are read as one paragraph.
+        if self.note_end == Some(self.y) {
+            self.y -= ROW - HEIGHT;
+        }
+        let at = (0, self.y + (ROW - HEIGHT) / 2);
+        self.add(("STATIC", text, TEXT_STYLE, id::LABEL), at, (None, HEIGHT));
         self.y += ROW;
+        self.note_end = Some(self.y);
     }
 
     /// The name of what comes next.
@@ -536,6 +545,7 @@ impl App {
             placed: Vec::new(),
             y: 0,
             is_after_heading: false,
+            note_end: None,
             cards: Vec::new(),
             card: None,
         };
@@ -790,17 +800,18 @@ impl App {
         if drawing.stage != BEFORE {
             return Some(0);
         }
-        let switch = Switch {
-            context: drawing.context,
+        let area = control.client();
+        let switch = |context| Switch {
+            context,
             control,
-            area: control.client(),
+            area,
             font: self.fonts.borrow().text,
             dpi: self.dpi.get(),
             behind: card_color(),
             is_enabled: drawing.state & DISABLED == 0,
             has_focus: drawing.state & FOCUS != 0,
         };
-        switch.draw();
+        draw_at_once(drawing.context, area, |context| switch(context).draw());
         Some(SKIP)
     }
 

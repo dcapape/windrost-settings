@@ -225,6 +225,18 @@ unsafe extern "system" {
 #[link(name = "gdi32", kind = "raw-dylib")]
 unsafe extern "system" {
     fn CreateBitmap(width: i32, height: i32, planes: u32, depth: u32, bits: *const u8) -> usize;
+    fn BitBlt(
+        target: usize,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        source: usize,
+        source_x: i32,
+        source_y: i32,
+        operation: u32,
+    ) -> i32;
+    fn CreateCompatibleBitmap(context: usize, width: i32, height: i32) -> usize;
     fn CreateCompatibleDC(context: usize) -> usize;
     fn CreateDIBSection(
         context: usize,
@@ -1045,6 +1057,29 @@ pub fn draw_text(context: usize, font: usize, text: &str, mut area: Rect, center
         let old = SelectObject(context, font);
         DrawTextW(context, text.as_ptr(), -1, &mut area, flags);
         SelectObject(context, old);
+    }
+}
+
+/// Draws a whole control apart and then shows it at once, so that it is never seen half done.
+pub fn draw_at_once(context: usize, area: Rect, draw: impl FnOnce(usize)) {
+    const COPY: u32 = 0x00CC_0020;
+    const TRANSPARENT: i32 = 1;
+    let (width, height) = (area.right, area.bottom);
+    // SAFETY: what is created here is deleted here, once nothing uses it.
+    unsafe {
+        let apart = CreateCompatibleDC(context);
+        let bitmap = CreateCompatibleBitmap(context, width, height);
+        if apart == 0 || bitmap == 0 {
+            draw(context);
+        } else {
+            let old = SelectObject(apart, bitmap);
+            SetBkMode(apart, TRANSPARENT);
+            draw(apart);
+            BitBlt(context, 0, 0, width, height, apart, 0, 0, COPY);
+            SelectObject(apart, old);
+        }
+        DeleteObject(bitmap);
+        DeleteDC(apart);
     }
 }
 
