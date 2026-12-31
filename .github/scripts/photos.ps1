@@ -10,7 +10,24 @@ public static class Controls {
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr size, StringBuilder text);
     [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32")] static extern bool GetWindowRect(IntPtr window, int[] area);
-    public static void Write(IntPtr window) {
+    [DllImport("user32")] static extern bool EnumWindows(Each each, IntPtr data);
+    [DllImport("user32")] static extern int GetWindowThreadProcessId(IntPtr window, out int process);
+    // The main window that .NET finds can be another one, such as that of the input methods.
+    public static int Write(int process) {
+        int count = 0;
+        EnumWindows((window, data) => {
+            int owner; GetWindowThreadProcessId(window, out owner);
+            if (owner != process || !IsWindowVisible(window)) return true;
+            count++;
+            var name = new StringBuilder(64); GetClassNameW(window, name, 64);
+            var area = new int[4]; GetWindowRect(window, area);
+            Console.WriteLine(" {0} {1}", name, string.Join(" ", area));
+            WriteChildren(window);
+            return true;
+        }, IntPtr.Zero);
+        return count;
+    }
+    static void WriteChildren(IntPtr window) {
         EnumChildWindows(window, (child, data) => {
             if (!IsWindowVisible(child)) return true;
             var name = new StringBuilder(64); GetClassNameW(child, name, 64);
@@ -33,10 +50,8 @@ foreach ($page in "ms-settings:themes", "fondo", "ms-settings:colors", "escritor
     $canvas.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
     $picture.Save((Join-Path $Folder ("{0}.png" -f ($page -replace "ms-settings:", ""))))
     if ($process.HasExited) { throw "$page has closed" }
-    $process.Refresh()
     Write-Host "== $page"
-    if ($process.MainWindowHandle -eq 0) { throw "$page has no window: responds $($process.Responding)" }
-    [Controls]::Write($process.MainWindowHandle)
+    if ([Controls]::Write($process.Id) -eq 0) { throw "$page has no window: responds $($process.Responding)" }
     Stop-Process $process
     # The next one would find its window and show the page there.
     $process.WaitForExit()
