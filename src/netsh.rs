@@ -1,7 +1,9 @@
 //! Changing the network with the programs of the system, `netsh.exe` and `ipconfig.exe`, which are
 //! the same in Windows and in mi-os. Only an administrator can: this program opens itself again with
-//! permission, and that other one is what runs them. The clock is set in the same way.
+//! permission, and that other one is what runs them. The clock and the page file are set in the same
+//! way.
 
+use crate::memory;
 use crate::native::{Window, decode_console, run_as_administrator, wm};
 use crate::network::Card;
 use crate::system;
@@ -181,6 +183,11 @@ fn run(orders: &[String]) -> Result<(), String> {
     const WITHOUT_CONSOLE: u32 = 0x0800_0000;
     let folder = system::folder();
     for order in orders {
+        // This one needs no other program.
+        if let Some(choice) = memory::Choice::from_order(order) {
+            choice.keep()?;
+            continue;
+        }
         let (program, arguments) = order.split_once(' ').unwrap_or((order, ""));
         let path: PathBuf = folder.join("System32").join(format!("{program}.exe"));
         let output = Command::new(&path)
@@ -214,6 +221,7 @@ fn decode(text: &str) -> Option<Vec<String>> {
     let is_ours = |order: &String| {
         let starts = ["netsh interface ", "ipconfig /renew ", "w32tm /"];
         starts.iter().any(|start| order.starts_with(start))
+            || memory::Choice::from_order(order).is_some()
     };
     orders.iter().all(is_ours).then_some(orders)
 }

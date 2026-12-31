@@ -1,4 +1,5 @@
-//! The few settings that no function gives: those of the taskbar and of the network time. This only
+//! The few settings that no function gives: those of the taskbar, of the network time
+//! and of the page file. This only
 //! looks at them and changes them in mi-os.
 
 use crate::native::{until_null, wide};
@@ -69,6 +70,22 @@ impl Place {
         const ONLY_TEXT: u32 = 0x2;
         let text = self.read(ONLY_TEXT, [0; 256])?;
         Some(until_null(&text))
+    }
+
+    /// Those of a `REG_MULTI_SZ`.
+    pub fn texts(&self) -> Option<Vec<String>> {
+        const ONLY_TEXTS: u32 = 0x20;
+        let units = self.read(ONLY_TEXTS, [0_u16; 1024])?;
+        let texts = units.split(|&unit| unit == 0);
+        let texts = texts.take_while(|text| !text.is_empty());
+        Some(texts.map(String::from_utf16_lossy).collect())
+    }
+
+    pub fn set_texts(&self, texts: &[String]) -> io::Result<()> {
+        const TEXTS: u32 = 7;
+        let units = texts.iter().flat_map(|text| wide(text)).chain([0]);
+        let data: Vec<u8> = units.flat_map(u16::to_le_bytes).collect();
+        self.write(TEXTS, &data)
     }
 
     pub fn set_number(&self, number: u32) -> io::Result<()> {

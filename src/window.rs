@@ -4,7 +4,7 @@ use crate::native::*;
 use crate::tree::{Header, Notice, Tree};
 use crate::{
     CLASS, Page, TITLE, about, address, bar, bluetooth, cards, clock, devices, formats, languages,
-    mouse, netsh, proxy, region, screen, typing, volume, wifi, wireless,
+    memory, mouse, netsh, proxy, region, screen, typing, volume, wifi, wireless,
 };
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -80,6 +80,7 @@ pub enum Content {
     Mouse(mouse::Page),
     Taskbar(bar::Page),
     Languages(languages::Page),
+    System(memory::Page),
     About(about::About),
 }
 
@@ -428,6 +429,7 @@ impl App {
             Page::Aids => Content::Aids(typing::Aids::build(&mut builder)),
             Page::Mouse => Content::Mouse(mouse::Page::build(&mut builder)),
             Page::Languages => Content::Languages(languages::Page::build(&mut builder)),
+            Page::System => Content::System(memory::Page::build(&mut builder)),
             Page::About => Content::About(about::About::build(&mut builder)),
         };
         self.height.set(TOP + builder.y + MARGIN);
@@ -634,6 +636,10 @@ impl App {
                 false
             }
             Some(Content::Mouse(page)) => page.command(self.window, id, notice),
+            Some(Content::System(page)) => {
+                page.command(self.window, id, notice);
+                false
+            }
             Some(Content::About(about)) => {
                 about.command(self.window, id);
                 false
@@ -674,6 +680,7 @@ impl App {
             // And the keyboard, by the taskbar and by the keys that change it.
             Some(Content::Keyboard(page)) if !self.is_sliding.get() => page.refresh(),
             Some(Content::Layouts(page)) => is_outdated = page.refresh(),
+            Some(Content::System(page)) => page.refresh(),
             Some(Content::Languages(page)) => is_outdated = page.refresh(),
             Some(Content::Aids(page)) if !self.is_sliding.get() => page.refresh(),
             Some(Content::Mouse(page)) if !self.is_sliding.get() => is_outdated = page.refresh(),
@@ -713,12 +720,16 @@ impl App {
             match &*content {
                 Some(Content::Network(page)) => page.done(),
                 Some(Content::Address(page)) => page.done(result.is_ok()),
+                Some(Content::System(page)) => page.done(),
                 _ => {}
             }
         }
         self.adapt();
         if let Err(problem) = result {
-            let start = "No se puede cambiar la red.";
+            let start = match self.page.get() {
+                Page::System => "No se puede cambiar el archivo de paginación.",
+                _ => "No se puede cambiar la red.",
+            };
             self.window.error(&format!("{start}\r\n\r\n{problem}"));
         }
     }
@@ -781,6 +792,7 @@ impl App {
                 | Content::Aids(_)
                 | Content::Mouse(_)
                 | Content::Languages(_)
+                | Content::System(_)
                 | Content::About(_),
             )
             | None => {}
