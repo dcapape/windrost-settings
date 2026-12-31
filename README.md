@@ -36,13 +36,13 @@ machine with windrost.
 | Pantalla | Resolution, orientation and refresh rate of each screen, which go back by themselves unless they are confirmed, and the brightness | `pantalla` |
 | Pantalla → Luz nocturna | Only in windrost: how warm it is, and its hours | `luz` |
 | Pantalla → Tono | Only in windrost: a tint for the whole screen, from a grid of colors or any other | `tono` |
-| Personalización | Only in windrost: the themes, which keep the background, the colors and the pointer | `personalización` |
-| Personalización → Fondo | Only in windrost: a picture, a color or the pictures of a folder by turns | `fondo` |
-| Personalización → Colores | Only in windrost: light or dark, and the accent color | `colores` |
-| Personalización → Escritorio | Only in windrost: its icons, their size and their order, and the extensions of the files | `escritorio` |
+| Personalización | The themes, which keep the background, the colors and the pointer | `personalización` |
+| Personalización → Fondo | A picture, a color or the pictures of a folder by turns | `fondo` |
+| Personalización → Colores | Light or dark, and the accent color | `colores` |
+| Personalización → Escritorio | Its icons, their size and their order, and the extensions of the files | `escritorio` |
 | Personalización → Inicio | Only in windrost: whether it shows what is playing | `inicio` |
-| Personalización → Puntero | Only in windrost: its size, its color and a file for each shape | `puntero` |
-| Personalización → Barra de tareas | In windrost: a drawing of how it looks, its position, alignment and size, the search, how windows are grouped, whether it hides and which icons it shows. In Windows, a button that opens its page | `barra` |
+| Personalización → Puntero | A file for each shape. In windrost, also its size and its color | `puntero` |
+| Personalización → Barra de tareas | A drawing of how it looks, its position, alignment and size, the search, how windows are grouped and whether it hides: in Windows, what that one has. In windrost, also which icons it shows | `barra` |
 | Sonido | Volume, balance and mute of the speakers, their format, the other devices and a test sound; the microphone too, if there is one. In windrost, also mono sound | `sonido` |
 | Sonido → Programas | The volume of the system and of each program that is using the sound, and a button that puts all of them back | `programas` |
 | Idioma | The languages in which programs show their texts. In windrost, also adding them, removing them and putting them in order | `idioma` |
@@ -76,10 +76,15 @@ to the user and is changed with `wininet.dll`.
 
 - The language of the formats can only be chosen in windrost: Windows does not let programs change it.
   There, the page shows it and has a button that opens the page of Windows.
-- The other options of the taskbar can only be changed in windrost too, where they are those of its taskbar,
-  [RustShell](https://github.com/dcapape/RustShell/tree/mi-os). In Windows, a button opens its page.
-- The personalization pages have a button that opens the one of Windows. In windrost, what Windows also has
-  is in the same registry values, and the themes are `.theme` files.
+- The personalization pages work in both, and also have a button there that opens the page of Windows. What
+  Windows keeps in the registry has the same names and numbers in windrost, where its desktop and taskbar,
+  [RustShell](https://github.com/dcapape/RustShell/tree/mi-os), read them. In Windows, what it has a
+  function for is done with it: the background with `IDesktopWallpaper`, the icons of the desktop with
+  `IFolderView2` and hiding the taskbar with `SHAppBarMessage`. The themes are `.theme` files in both.
+- The taskbar only offers what each Windows has: the position and the size need Windows 11 with the
+  updates of build 9278 or later, and Windows 10 does not have the alignment or the small icons.
+- The size and the color of the pointer, what Start shows and the icons of the notification area can only
+  be changed in windrost, or, except the pointer, also in a Windows that uses RustShell.
 - The clock of the taskbar and Internet time can only be changed in windrost: Windows has no functions for
   them. There, a button opens the page of Windows. In windrost they are in the same registry values as in
   Windows, and `w32tm.exe` sets the time, after asking for permission.
@@ -105,9 +110,13 @@ to the user and is changed with `wininet.dll`.
 
 ## State
 
-The tests that change settings are run in windrost, in a virtual machine. On Windows it has only been
-checked that all the functions it uses exist: **changing the region, number and money formats, the
-network, the proxy, the screen, the sound, the keyboard and the mouse has not been tested there yet**.
+The tests that change settings are run in windrost, in a virtual machine. Those of the background, the
+colors, the pointer, the icons of the desktop and hiding the taskbar are also run on every push in Windows
+Server 2022 and 2025, in machines of GitHub that are thrown away.
+
+**It has not been tested yet in Windows 10 or 11**: neither moving the taskbar, its size, its search and how
+it groups the windows, nor changing the region, number and money formats, the network, the proxy, the
+screen, the sound, the keyboard and the mouse.
 
 ## Download
 
