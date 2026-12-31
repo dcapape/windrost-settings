@@ -480,6 +480,8 @@ struct App {
     /// A slider is being dragged: the page cannot be changed under it.
     is_sliding: Cell<bool>,
     placed: RefCell<Vec<Placed>>,
+    /// The control that had the focus when another window took it.
+    focused: Cell<Window>,
     /// How much the page takes up, and how much of it has been left above.
     height: Cell<i32>,
     /// How much each control that grows takes up now.
@@ -507,6 +509,7 @@ impl App {
         let is_first = self.page.get() != page || self.content.borrow().is_none();
         // The focus cannot stay on something that is going to disappear.
         self.tree.window.focus();
+        self.focused.set(self.tree.window);
         self.page.set(page);
         if !self.tree.has(page.row()) {
             // What is written does not find it.
@@ -1299,6 +1302,7 @@ pub fn open(page: Page) -> bool {
     search.send(SET_CUE, 1, wide("Buscar").as_ptr() as isize);
     let icons = Page::shown().iter().map(|page| page.icon()).collect();
     let tree = Tree::new(window, id::TREE, icons);
+    let first = tree.window;
     let app: &'static App = Box::leak(Box::new(App {
         window,
         search,
@@ -1309,6 +1313,7 @@ pub fn open(page: Page) -> bool {
         waiting: Cell::new(Waiting::Nothing),
         is_sliding: Cell::new(false),
         placed: RefCell::default(),
+        focused: Cell::new(first),
         height: Cell::new(0),
         more: RefCell::default(),
         cards: RefCell::default(),
@@ -1345,6 +1350,23 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
             app.place();
             // The cards are as wide as the page.
             app.window.repaint();
+        }
+        // Windows gives the focus to the window itself when it comes back, and the keys would do nothing.
+        wm::ACTIVATE => {
+            let is_active = w & 0xFFFF != 0;
+            let before = focused();
+            if !is_active && before != app.window && before != Window(0) {
+                app.focused.set(before);
+            }
+            let result = default();
+            if is_active && focused() == app.window {
+                let before = app.focused.get();
+                match before.is_enabled() {
+                    true => before.focus(),
+                    false => app.tree.window.focus(),
+                }
+            }
+            return result;
         }
         wm::ERASE => {
             let result = default();
