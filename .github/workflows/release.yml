@@ -1,0 +1,108 @@
+# On every push: tests and builds. From the Actions page, on `main`: also raises the version and
+# publishes the program in Releases.
+name: Build and release
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+    inputs:
+      part:
+        description: Part of the version to raise
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+env:
+  TARGET: x86_64-pc-windows-gnu
+
+jobs:
+  build:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Raise the version
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          PART: ${{ inputs.part }}
+        run: |
+          old=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          IFS=. read -r major minor patch <<< "$old"
+          case "$PART" in
+            major) new=$((major + 1)).0.0 ;;
+            minor) new=$major.$((minor + 1)).0 ;;
+            patch) new=$major.$minor.$((patch + 1)) ;;
+            *) echo "Unknown part: $PART"; exit 1 ;;
+          esac
+          sed -i "s/^version = \"$old\"$/version = \"$new\"/" Cargo.toml
+          echo "$old -> $new" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Prepare Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add "$TARGET"
+
+      # They also put the new version in Cargo.lock.
+      - name: Test
+        run: cargo test --target "$TARGET"
+      - name: Build
+        run: cargo build --release --target "$TARGET"
+
+      - name: Gather the files
+        run: |
+          mkdir release
+          cp "target/$TARGET/release/windrost-settings.exe" LICENSE Cargo.toml Cargo.lock release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windrost-settings
+          path: release
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windrost-settings
+          path: release
+
+      - name: Save the version and its tag
+        run: |
+          mv release/Cargo.toml release/Cargo.lock .
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Versión $version" Cargo.toml Cargo.lock
+          git tag "v$version"
+          # Both or neither: it fails if `main` has moved since this started.
+          git push --atomic origin HEAD:main "v$version"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release
+          sha256sum windrost-settings.exe > windrost-settings.exe.sha256
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --title "Windrost Settings ${TAG#v}" windrost-settings.exe windrost-settings.exe.sha256 LICENSE

@@ -109,6 +109,11 @@ The tests that change settings are run in windrost, in a virtual machine. On Win
 checked that all the functions it uses exist: **changing the region, number and money formats, the
 network, the proxy, the screen, the sound, the keyboard and the mouse has not been tested there yet**.
 
+## Download
+
+The program is in [Releases](https://github.com/dcapape/windrost-settings/releases/latest): a single
+file that does not need to be installed.
+
 ## Build
 
 With a recent stable Rust:
@@ -127,6 +132,13 @@ cargo test
 ```
 
 The tests do not change any setting.
+
+## Release
+
+In **Actions > Build and release > Run workflow**, on `main`, choose which part of the version to raise:
+`patch` (0.1.0 to 0.1.1), `minor` (0.1.0 to 0.2.0) or `major` (0.1.0 to 1.0.0). It tests and builds the
+program, saves the new version in `Cargo.toml` with its tag, and publishes the program in Releases with
+its SHA-256. If a test fails, nothing is published.
 
 ## License
 
