@@ -11,6 +11,9 @@ system that runs Windows programs. Its interface is in Spanish.
 |---|---|
 | ![Background](screenshots/light/fondo.png) | ![Colors](screenshots/dark/colores.png) |
 | ![Themes](screenshots/light/personalizacion.png) | ![Pointer](screenshots/dark/puntero.png) |
+| ![Taskbar](screenshots/light/barra.png) | ![Tint](screenshots/dark/tono.png) |
+| ![Network](screenshots/light/red.png) | ![Region](screenshots/dark/region.png) |
+| ![Sound](screenshots/light/sonido.png) | ![About](screenshots/dark/acerca.png) |
 
 All the pages, in light and in dark, are in [`screenshots`](screenshots). They were taken in a virtual
 machine with windrost.
