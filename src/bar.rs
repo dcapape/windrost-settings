@@ -160,6 +160,8 @@ const GROUPS: (u32, u32) = (22631, 0);
 const SMALL_ICONS: (u32, u32) = (26100, 4652);
 /// With the update that lets the taskbar be moved, which is the same number for 26200.
 const MOVES: (u32, u32) = (26100, 9278);
+/// Windows Server 2025 is also 26100, with its own updates from this one on, and it cannot be moved.
+const SERVER_UPDATES: u32 = 30000;
 
 /// Whether the taskbar of that Windows has what is in that list.
 fn is_offered(list: usize, (build, update): (u32, u32)) -> bool {
@@ -169,7 +171,7 @@ fn is_offered(list: usize, (build, update): (u32, u32)) -> bool {
         _ => build >= first,
     };
     match list {
-        SIDE | SIZE => has(MOVES),
+        SIDE | SIZE => has(MOVES) && !(build == MOVES.0 && update >= SERVER_UPDATES),
         PLACE => has(WINDOWS_11),
         SEARCH => true,
         // Windows 10 has it, and the first ones of 11 do not.
@@ -573,6 +575,7 @@ mod tests {
         for windows in [(26100, 9278), (26200, 9300), (26300, 1)] {
             assert_eq!(offered(windows).len(), ALL_LISTS.len(), "{windows:?}");
         }
+        assert_eq!(offered((26100, 34034)), [PLACE, SEARCH, GROUP, 5]);
         assert_eq!(rows_of(SEARCH, true), [0, 1, 3]);
         assert_eq!(rows_of(SEARCH, false), [0, 1, 2, 3]);
     }

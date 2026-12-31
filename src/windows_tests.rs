@@ -212,4 +212,25 @@ fn the_taskbar_is_moved() {
             println!("{name} {before:?} -> {number}: {:?}", taskbar_area());
         }
     }
+    // Perhaps it is only read when it starts.
+    let place = Place {
+        root: Root::User,
+        path: r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+        name: "TaskbarLocation",
+    };
+    for number in [1, 3] {
+        place.set_number(number).unwrap();
+        let end = std::process::Command::new("taskkill")
+            .args(["/f", "/im", "explorer.exe"])
+            .status();
+        std::thread::sleep(Duration::from_secs(2));
+        if taskbar_area() == [0; 4] {
+            _ = std::process::Command::new("explorer.exe").spawn();
+        }
+        std::thread::sleep(Duration::from_secs(8));
+        println!(
+            "TaskbarLocation, starting again with {number} ({end:?}): {:?}",
+            taskbar_area()
+        );
+    }
 }
