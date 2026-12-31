@@ -463,6 +463,13 @@ fn set_wallpaper(path: &str) -> Result<(), String> {
     }
 }
 
+/// The folders of Windows also have a `Desktop.ini`.
+fn is_picture(path: &std::path::Path) -> bool {
+    let extension = path.extension().unwrap_or_default();
+    let known = ["jpg", "jpeg", "png", "bmp", "gif", "webp"];
+    known.iter().any(|one| extension.eq_ignore_ascii_case(one))
+}
+
 /// The pictures that come with the system, which are in the folders of that one.
 pub fn own_pictures() -> Vec<String> {
     let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
@@ -470,7 +477,9 @@ pub fn own_pictures() -> Vec<String> {
     let folders = files_of(PathBuf::from(windows).join(r"Web\Wallpaper"));
     let mut all: Vec<_> = folders
         .flat_map(|folder| files_of(folder.path()))
-        .map(|file| file.path().to_string_lossy().into_owned())
+        .map(|file| file.path())
+        .filter(|path| is_picture(path))
+        .map(|path| path.to_string_lossy().into_owned())
         .collect();
     all.sort();
     all
@@ -486,6 +495,13 @@ pub fn name_of(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_pictures_are_offered() {
+        let is_picture = |name: &str| is_picture(std::path::Path::new(name));
+        assert!(is_picture("img0.JPG") && is_picture("a.png"));
+        assert!(!is_picture("Desktop.ini") && !is_picture("jpg"));
+    }
 
     #[test]
     fn colors_are_written_as_windows_does() {
