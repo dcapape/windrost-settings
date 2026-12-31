@@ -284,9 +284,6 @@ fn is_same(one: &Look, other: &Look) -> bool {
 
 impl Page {
     pub fn build(builder: &mut Builder) -> Box<dyn Custom> {
-        if !system::is_mi_os() {
-            return Link::build(builder, "Temas de Windows", "ms-settings:themes");
-        }
         let current = builder.row("Tema", "");
         let choice = builder.grid(CHOICE, Size::Picture);
         let delete = builder.button("Borrar el tema", DELETE);
@@ -294,6 +291,9 @@ impl Page {
         let name = builder.field("Nombre", NAME);
         builder.button_beside("Guardar", SAVE);
         builder.note("Un tema incluye el fondo, los colores y el puntero.");
+        if !system::is_mi_os() {
+            builder.button("Temas de Windows", LINK);
+        }
         let page = Self {
             current,
             choice,
@@ -354,6 +354,7 @@ impl Custom for Page {
                 }
                 self.refresh();
             }
+            LINK if notice == 0 => window.open("ms-settings:themes"),
             NAME if notice == field::CHANGED => {}
             _ => {}
         }

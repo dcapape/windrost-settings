@@ -72,6 +72,39 @@ jobs:
           path: release
           if-no-files-found: error
 
+  # Changes the settings of a real Windows, which is thrown away afterwards, and reads them again.
+  windows:
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add "$TARGET"
+      - name: Change the settings
+        run: cargo test --target "$TARGET" -- --ignored --test-threads=1 --nocapture
+      - name: Take pictures
+        if: always()
+        shell: pwsh
+        run: |
+          cargo build --release --target $env:TARGET
+          .github/scripts/photos.ps1 "target/$env:TARGET/release/windrost-settings.exe" photos
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: photos-${{ matrix.system }}
+          path: photos
+
   publish:
     if: github.event_name == 'workflow_dispatch'
     needs: build

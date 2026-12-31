@@ -1,6 +1,7 @@
 //! What the system says about itself, asked in ways that windrost and Windows share.
 
 use crate::native::{find_function, find_in, until_null, wide};
+use crate::registry::{Place, Root};
 use std::arch::x86_64::__cpuid;
 use std::ffi::{CStr, c_void};
 use std::path::PathBuf;
@@ -34,6 +35,11 @@ unsafe extern "system" {
     fn RtlGetVersion(version: *mut Version) -> i32;
 }
 
+#[link(name = "user32", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn FindWindowW(class: *const u16, title: *const u16) -> usize;
+}
+
 #[link(name = "kernel32", kind = "raw-dylib")]
 unsafe extern "system" {
     fn GetActiveProcessorCount(group: u16) -> u32;
@@ -62,6 +68,12 @@ pub fn is_mi_os() -> bool {
     mi_os_version().is_some()
 }
 
+/// Whether RustShell is the desktop, as in windrost: it can also be used in Windows.
+pub fn has_rust_shell() -> bool {
+    // SAFETY: the name ends in a null.
+    is_mi_os() || unsafe { FindWindowW(wide("RustShellV1").as_ptr(), std::ptr::null()) != 0 }
+}
+
 /// Whether this program has the rights of an administrator.
 pub fn is_elevated() -> bool {
     type IsAdministrator = unsafe extern "system" fn() -> i32;
@@ -75,6 +87,12 @@ pub fn name() -> String {
     if let Some(version) = mi_os_version() {
         return format!("windrost {version}");
     }
+    let (major, build) = version();
+    windows_name(major, build)
+}
+
+/// The version of Windows, and its build.
+fn version() -> (u32, u32) {
     let mut version = Version {
         size: size_of::<Version>() as u32,
         major: 0,
@@ -85,7 +103,17 @@ pub fn name() -> String {
     };
     // SAFETY: the structure says its size.
     unsafe { RtlGetVersion(&mut version) };
-    windows_name(version.major, version.build)
+    (version.major, version.build)
+}
+
+/// The build of Windows and that of its last update.
+pub fn build() -> (u32, u32) {
+    const UPDATE: Place = Place {
+        root: Root::Machine,
+        path: r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+        name: "UBR",
+    };
+    (version().1, UPDATE.number().unwrap_or_default())
 }
 
 /// Windows 11 still says it is version 10.

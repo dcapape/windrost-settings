@@ -10,9 +10,11 @@ mod bar;
 mod bluetooth;
 mod cards;
 mod clock;
+mod com;
 mod devices;
 mod display;
 mod drawing;
+mod explorer;
 mod formats;
 mod grid;
 mod keyboard;
@@ -41,6 +43,8 @@ mod typing;
 mod volume;
 mod wifi;
 mod window;
+#[cfg(test)]
+mod windows_tests;
 mod wireless;
 mod zones;
 
@@ -156,15 +160,14 @@ impl Page {
 
     /// Those of this system. Windows only lets its own window change the night light and the tint:
     /// there, the page of the screen has the buttons that open it. It is the same with adding a
-    /// Bluetooth device and with the wifi networks. The icons of the desktop are changed there from
-    /// its menu.
+    /// Bluetooth device and with the wifi networks.
     fn shown() -> &'static [Self] {
         static SHOWN: OnceLock<Vec<Page>> = OnceLock::new();
         SHOWN.get_or_init(|| {
             let is_mi_os = system::is_mi_os();
             let is_own = |page: &Self| {
-                use Page::{Desktop, NewDevice, Night, Tint, Wifi};
-                matches!(page, Night | Tint | NewDevice | Wifi | Desktop)
+                use Page::{NewDevice, Night, Tint, Wifi};
+                matches!(page, Night | Tint | NewDevice | Wifi)
             };
             let is_shown = |page: &Self| is_mi_os || !is_own(page);
             Self::ALL.into_iter().filter(is_shown).collect()

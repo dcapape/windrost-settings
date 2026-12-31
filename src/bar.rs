@@ -1,9 +1,12 @@
-//! The page of the taskbar. That of windrost is RustShell, which reads these values when it is told that
-//! a setting has changed. Windows does not document its own: there, a button opens its page.
+//! The page of the taskbar. Windows and RustShell, which is that of windrost, read the same values when
+//! they are told that a setting has changed. The ones that only RustShell has are under its own name.
 
 use crate::drawing::{Canvas, Draw};
+use crate::explorer;
 use crate::look::{Kind, Look, swapped};
-use crate::native::{Rect, Window, announce_change, color, draw_pixels, fill, system_color};
+use crate::native::{
+    Rect, Window, announce, announce_change, color, draw_pixels, fill, system_color,
+};
 use crate::registry::{Place, Root};
 use crate::system;
 use crate::thumbs;
@@ -33,12 +36,28 @@ const fn own(name: &'static str) -> Place {
     }
 }
 
-/// A list: its name, where it is kept, the number it starts with and its rows, by their number.
+const SEARCH_MODE: Place = Place {
+    root: Root::User,
+    path: r"Software\Microsoft\Windows\CurrentVersion\Search",
+    name: "SearchboxTaskbarMode",
+};
+
+/// Where Windows keeps the place of the taskbar and whether it hides.
+const WINDOWS_PLACE: Place = Place {
+    root: Root::User,
+    path: r"Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3",
+    name: "Settings",
+};
+const AUTO_HIDE: Place = own("AutoHide");
+
+/// A list: its name, where it is kept, the row it starts with, its rows and the number that Windows
+/// gives to each one.
 struct List {
     name: &'static str,
     place: Place,
-    usual: u32,
+    usual: usize,
     rows: &'static [&'static str],
+    numbers: &'static [u32],
 }
 
 const SIDE: usize = 0;
@@ -53,25 +72,28 @@ const FIRST_ICON: usize = 1;
 const ALL_LISTS: [List; 6] = [
     List {
         name: "Posición",
-        place: own("Side"),
+        place: windows("TaskbarLocation"),
         usual: 0,
         rows: &["Abajo", "Arriba", "Izquierda", "Derecha"],
+        numbers: &[3, 1, 0, 2],
     },
     List {
         name: "Alineación",
         place: windows("TaskbarAl"),
         usual: 1,
         rows: &["A la izquierda", "En el centro"],
+        numbers: &[0, 1],
     },
     List {
         name: "Tamaño",
-        place: own("Small"),
+        place: windows("TaskbarSize"),
         usual: 0,
         rows: &["Normal", "Pequeño"],
+        numbers: &[0, 1],
     },
     List {
         name: "Búsqueda",
-        place: own("Search"),
+        place: SEARCH_MODE,
         usual: 3,
         rows: &[
             "Oculta",
@@ -79,6 +101,7 @@ const ALL_LISTS: [List; 6] = [
             "Icono y etiqueta",
             "Cuadro de búsqueda",
         ],
+        numbers: &[0, 1, 3, 2],
     },
     List {
         name: "Agrupar ventanas",
@@ -89,12 +112,14 @@ const ALL_LISTS: [List; 6] = [
             "Cuando se llene la barra",
             "Nunca",
         ],
+        numbers: &[0, 1, 2],
     },
     List {
         name: "Iconos pequeños",
-        place: own("SmallIcons"),
+        place: windows("IconSizePreference"),
         usual: 1,
         rows: &["Siempre", "Cuando se llene la barra", "Nunca"],
+        numbers: &[0, 2, 1],
     },
 ];
 
@@ -103,7 +128,7 @@ const PLACES_AT_A_SIDE: [&str; 2] = ["Arriba", "En el centro"];
 
 /// The boxes: their name, their text, where they are kept and whether they start checked.
 const ALL_BOXES: [(&str, &str, Place, bool); 5] = [
-    ("Ocultar", "Automáticamente", own("AutoHide"), false),
+    ("Ocultar", "Automáticamente", AUTO_HIDE, false),
     ("Mostrar", "Red", own("ShowNetwork"), true),
     ("", "Volumen", own("ShowVolume"), true),
     (
@@ -122,11 +147,43 @@ const ALL_BOXES: [(&str, &str, Place, bool); 5] = [
 
 impl List {
     /// The chosen row. A number that is none of them is as if there were none.
-    fn row(&self) -> u32 {
+    fn row(&self) -> usize {
         let kept = self.place.number();
-        let known = kept.filter(|&row| (row as usize) < self.rows.len());
+        let known = kept.and_then(|kept| self.numbers.iter().position(|&one| one == kept));
         known.unwrap_or(self.usual)
     }
+}
+
+/// The builds of Windows from which each thing can be chosen.
+const WINDOWS_11: (u32, u32) = (22000, 0);
+const GROUPS: (u32, u32) = (22631, 0);
+const SMALL_ICONS: (u32, u32) = (26100, 4652);
+/// With the update that lets the taskbar be moved, which is the same number for 26200.
+const MOVES: (u32, u32) = (26100, 9278);
+
+/// Whether the taskbar of that Windows has what is in that list.
+fn is_offered(list: usize, (build, update): (u32, u32)) -> bool {
+    let has = |(first, first_update): (u32, u32)| match build {
+        // These two have the same updates.
+        26100 | 26200 if first == 26100 => update >= first_update,
+        _ => build >= first,
+    };
+    match list {
+        SIDE | SIZE => has(MOVES),
+        PLACE => has(WINDOWS_11),
+        SEARCH => true,
+        // Windows 10 has it, and the first ones of 11 do not.
+        GROUP => build < WINDOWS_11.0 || has(GROUPS),
+        _ => has(SMALL_ICONS),
+    }
+}
+
+/// The rows of that list that are offered. The search of Windows 10 has no label.
+fn rows_of(list: usize, is_windows_10: bool) -> Vec<usize> {
+    const LABEL: usize = 2;
+    let all = 0..ALL_LISTS[list].rows.len();
+    all.filter(|&row| !(is_windows_10 && list == SEARCH && row == LABEL))
+        .collect()
 }
 
 fn is_at_a_side() -> bool {
@@ -134,16 +191,38 @@ fn is_at_a_side() -> bool {
 }
 
 fn is_checked(place: &Place, usual: bool) -> bool {
+    if place.name == AUTO_HIDE.name && !system::is_mi_os() {
+        return match WINDOWS_PLACE.bytes() {
+            Some(data) if system::has_rust_shell() => data.get(8).is_some_and(|&n| n & 1 != 0),
+            _ => explorer::taskbar_hides(),
+        };
+    }
     place.number().map_or(usual, |number| number != 0)
+}
+
+/// Windows keeps it with a function, and RustShell looks for it where Windows leaves it.
+fn hide(hides: bool) -> std::io::Result<()> {
+    if !system::is_mi_os() {
+        explorer::hide_taskbar(hides);
+        // Without Explorer, nobody else would write it.
+        if system::has_rust_shell()
+            && let Some(mut data) = WINDOWS_PLACE.bytes()
+            && let Some(state) = data.get_mut(8)
+        {
+            *state = *state & !1 | u8::from(hides);
+            return WINDOWS_PLACE.set_bytes(&data);
+        }
+    }
+    AUTO_HIDE.set_number(hides.into())
 }
 
 /// What is seen of the taskbar in its drawing.
 #[derive(Clone, PartialEq, Default)]
 struct Preview {
-    side: u32,
+    side: usize,
     is_centered: bool,
     is_small: bool,
-    search: u32,
+    search: usize,
     /// How many icons there are at its end.
     icons: i32,
     look: Look,
@@ -163,9 +242,10 @@ impl Preview {
     fn read() -> Self {
         let icons = ALL_BOXES[FIRST_ICON..].iter();
         let icons = icons.filter(|(_, _, place, usual)| is_checked(place, *usual));
+        let has_place = system::has_rust_shell() || is_offered(PLACE, system::build());
         Self {
             side: ALL_LISTS[SIDE].row(),
-            is_centered: ALL_LISTS[PLACE].row() == 1,
+            is_centered: has_place && ALL_LISTS[PLACE].row() == 1,
             is_small: ALL_LISTS[SIZE].row() == 1,
             search: ALL_LISTS[SEARCH].row(),
             icons: icons.count() as i32,
@@ -314,24 +394,26 @@ impl Preview {
 }
 
 pub struct Page {
-    /// What is drawn, and where. Nothing outside windrost.
-    preview: Option<(Window, Rc<RefCell<Preview>>)>,
-    /// None outside windrost.
-    lists: Vec<Window>,
+    /// What is drawn, and where.
+    drawing: Window,
+    shown: Rc<RefCell<Preview>>,
+    lists: Vec<Shown>,
+    /// The first ones of `ALL_BOXES`: Windows does not have the icons.
     boxes: Vec<Window>,
+}
+
+/// A list that is offered: which one, its control and its rows.
+struct Shown {
+    at: usize,
+    control: Window,
+    rows: Vec<usize>,
 }
 
 impl Page {
     pub fn build(builder: &mut Builder) -> Self {
-        if !system::is_mi_os() {
-            builder.note("Disponible en la Configuración de Windows.");
-            builder.button("Barra de tareas de Windows", LINK);
-            return Self {
-                preview: None,
-                lists: Vec::new(),
-                boxes: Vec::new(),
-            };
-        }
+        let has_all = system::has_rust_shell();
+        let windows = system::build();
+        let is_windows_10 = !has_all && windows.0 < WINDOWS_11.0;
         const HEIGHT: i32 = 148;
         let preview = Rc::new(RefCell::new(Preview::read()));
         let shown = preview.clone();
@@ -339,26 +421,37 @@ impl Page {
         let drawing = builder.drawing(0, None, HEIGHT, draw);
         let mut lists = Vec::new();
         let mut boxes = Vec::new();
-        let add_list = |builder: &mut Builder, at: usize| {
+        let mut add_list = |builder: &mut Builder, at: usize| {
+            if !has_all && !is_offered(at, windows) {
+                return;
+            }
             let list = &ALL_LISTS[at];
             let control = builder.choice(list.name, LISTS + at as u16);
-            for row in list.rows {
-                control.send_text(cb::ADD, row);
+            let rows = rows_of(at, is_windows_10);
+            for &row in &rows {
+                control.send_text(cb::ADD, list.rows[row]);
             }
-            control
+            lists.push(Shown { at, control, rows });
         };
         let add_box = |builder: &mut Builder, at: usize| {
             let (name, text, _, _) = &ALL_BOXES[at];
             builder.switch(name, BOXES + at as u16, text)
         };
-        lists.extend((0..GROUP).map(|at| add_list(builder, at)));
+        (0..GROUP).for_each(|at| add_list(builder, at));
         builder.heading("Comportamiento");
-        lists.extend((GROUP..ALL_LISTS.len()).map(|at| add_list(builder, at)));
+        (GROUP..ALL_LISTS.len()).for_each(|at| add_list(builder, at));
         boxes.extend((0..FIRST_ICON).map(|at| add_box(builder, at)));
-        builder.heading("Área de notificación");
-        boxes.extend((FIRST_ICON..ALL_BOXES.len()).map(|at| add_box(builder, at)));
+        if has_all {
+            builder.heading("Área de notificación");
+            boxes.extend((FIRST_ICON..ALL_BOXES.len()).map(|at| add_box(builder, at)));
+        }
+        if !system::is_mi_os() {
+            builder.heading("Más opciones");
+            builder.button("Barra de tareas de Windows", LINK);
+        }
         let page = Self {
-            preview: Some((drawing, preview)),
+            drawing,
+            shown: preview,
             lists,
             boxes,
         };
@@ -367,18 +460,16 @@ impl Page {
     }
 
     pub fn refresh(&self) {
-        if let Some((drawing, shown)) = &self.preview {
-            let now = Preview::read();
-            if *shown.borrow() != now {
-                shown.replace(now);
-                drawing.repaint();
-            }
+        let now = Preview::read();
+        if *self.shown.borrow() != now {
+            self.shown.replace(now);
+            self.drawing.repaint();
         }
-        let is_open = |list: &Window| list.send(cb::IS_OPEN, 0, 0) != 0;
+        let is_open = |list: &Shown| list.control.send(cb::IS_OPEN, 0, 0) != 0;
         if self.lists.iter().any(is_open) {
             return;
         }
-        if let Some(control) = self.lists.get(PLACE) {
+        if let Some(Shown { control, .. }) = self.lists.iter().find(|list| list.at == PLACE) {
             let rows = match is_at_a_side() {
                 true => &PLACES_AT_A_SIDE,
                 false => ALL_LISTS[PLACE].rows,
@@ -388,8 +479,10 @@ impl Page {
                 control.send_text(cb::ADD, row);
             }
         }
-        for (control, list) in self.lists.iter().zip(&ALL_LISTS) {
-            control.send(cb::SET_SELECTED, list.row() as usize, 0);
+        for Shown { at, control, rows } in &self.lists {
+            let row = ALL_LISTS[*at].row();
+            let shown = rows.iter().position(|&one| one == row);
+            control.send(cb::SET_SELECTED, shown.unwrap_or(usize::MAX), 0);
         }
         for (control, (_, _, place, usual)) in self.boxes.iter().zip(&ALL_BOXES) {
             control.send(cb::SET_CHECK, is_checked(place, *usual).into(), 0);
@@ -413,17 +506,21 @@ impl Page {
         let mut has_changed = false;
         let mut set = |place: &Place, number: u32| {
             has_changed = true;
-            let result = place.set_number(number);
+            let result = match place.name == AUTO_HIDE.name {
+                true => hide(number != 0),
+                false => place.set_number(number),
+            };
             result.map_err(|error| error.to_string())
         };
-        for (control, list) in self.lists.iter().zip(&ALL_LISTS) {
+        for Shown { at, control, rows } in &self.lists {
+            let list = &ALL_LISTS[*at];
             let row = control.send(cb::GET_SELECTED, 0, 0);
             let is_open = control.send(cb::IS_OPEN, 0, 0) != 0;
-            if let Ok(row) = u32::try_from(row)
+            if let Some(&row) = usize::try_from(row).ok().and_then(|row| rows.get(row))
                 && !is_open
                 && row != list.row()
             {
-                set(&list.place, row)?;
+                set(&list.place, list.numbers[row])?;
             }
         }
         for (control, (_, _, place, usual)) in self.boxes.iter().zip(&ALL_BOXES) {
@@ -433,7 +530,11 @@ impl Page {
             }
         }
         if has_changed {
-            announce_change();
+            match system::is_mi_os() {
+                true => announce_change(),
+                // The name that the taskbar of Windows looks at.
+                false => announce("TraySettings"),
+            }
             self.refresh();
         }
         Ok(())
@@ -447,11 +548,33 @@ mod tests {
     #[test]
     fn the_lists_start_in_one_of_their_rows() {
         for list in &ALL_LISTS {
-            assert!((list.usual as usize) < list.rows.len(), "{}", list.name);
+            assert!(list.usual < list.rows.len(), "{}", list.name);
+            assert_eq!(list.rows.len(), list.numbers.len(), "{}", list.name);
+            // Each number belongs to one row.
+            let is_used_once = |one| list.numbers.iter().filter(|&n| n == one).count() == 1;
+            assert!(list.numbers.iter().all(is_used_once), "{}", list.name);
         }
         assert_eq!(ALL_LISTS[PLACE].rows.len(), PLACES_AT_A_SIDE.len());
         assert!(LISTS + ALL_LISTS.len() as u16 <= BOXES);
         assert!(BOXES + ALL_BOXES.len() as u16 <= LINK);
+    }
+
+    #[test]
+    fn each_windows_offers_what_it_has() {
+        let offered = |windows| -> Vec<usize> {
+            let all = 0..ALL_LISTS.len();
+            all.filter(|&list| is_offered(list, windows)).collect()
+        };
+        assert_eq!(offered((19045, 6000)), [SEARCH, GROUP]);
+        assert_eq!(offered((22000, 9999)), [PLACE, SEARCH]);
+        assert_eq!(offered((22631, 1)), [PLACE, SEARCH, GROUP]);
+        assert_eq!(offered((26100, 1)), [PLACE, SEARCH, GROUP]);
+        assert_eq!(offered((26200, 9277)), [PLACE, SEARCH, GROUP, 5]);
+        for windows in [(26100, 9278), (26200, 9300), (26300, 1)] {
+            assert_eq!(offered(windows).len(), ALL_LISTS.len(), "{windows:?}");
+        }
+        assert_eq!(rows_of(SEARCH, true), [0, 1, 3]);
+        assert_eq!(rows_of(SEARCH, false), [0, 1, 2, 3]);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! The few settings that no function gives: those of the taskbar, of how everything looks, of the
-//! network time and of the page file. This only looks at them and changes them in windrost.
+//! network time and of the page file.
 
 use crate::native::{until_null, wide};
 use std::ffi::c_void;
@@ -85,6 +85,20 @@ impl Place {
         let units = texts.iter().flat_map(|text| wide(text)).chain([0]);
         let data: Vec<u8> = units.flat_map(u16::to_le_bytes).collect();
         self.write(TEXTS, &data)
+    }
+
+    /// With its size, which cannot be larger than this.
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        const ONLY_BYTES: u32 = 0x8;
+        // They start with their size.
+        let data = self.read(ONLY_BYTES, [0_u8; 256])?;
+        let size = u32::from_le_bytes(data[..4].try_into().ok()?) as usize;
+        Some(data.get(..size)?.to_vec())
+    }
+
+    pub fn set_bytes(&self, data: &[u8]) -> io::Result<()> {
+        const BYTES: u32 = 3;
+        self.write(BYTES, data)
     }
 
     pub fn set_text(&self, text: &str) -> io::Result<()> {

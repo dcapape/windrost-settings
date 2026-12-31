@@ -2,6 +2,7 @@
 //! keeps it, and what Windows does not have, where RustShell and the kernel of windrost look for it.
 //! Every page reads it whole and changes its part, and a theme is all of it in a file.
 
+use crate::explorer;
 use crate::native::{announce, find_in, wide};
 use crate::registry::{Place, Root};
 use crate::system;
@@ -19,6 +20,8 @@ const fn user(path: &'static str, name: &'static str) -> Place {
 const DESKTOP: &str = r"Control Panel\Desktop";
 const DWM: &str = r"Software\Microsoft\Windows\DWM";
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+const TURNS: &str = r"Control Panel\Personalization\Desktop Slideshow";
+/// The folder of the pictures that take turns, which Windows does not keep as text.
 const OWN: &str = r"Software\RustShell\Background";
 const CURSORS: &str = r"Control Panel\Cursors";
 
@@ -32,14 +35,26 @@ const KIND: Place = user(
     "BackgroundType",
 );
 const FOLDER: Place = user(OWN, "Folder");
-const INTERVAL: Place = user(OWN, "Interval");
-const SHUFFLE: Place = user(OWN, "Shuffle");
+/// In milliseconds.
+const INTERVAL: Place = user(TURNS, "Interval");
+const SHUFFLE: Place = user(TURNS, "Shuffle");
+/// Where they were before, the first one in seconds.
+const OLD_INTERVAL: Place = user(OWN, "Interval");
+const OLD_SHUFFLE: Place = user(OWN, "Shuffle");
 const ACCENT: Place = user(DWM, "AccentColor");
 const TINT: Place = user(DWM, "ColorizationColor");
 const TITLES: Place = user(DWM, "ColorPrevalence");
 const MENU_ACCENT: Place = user(
     r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent",
     "AccentColorMenu",
+);
+const START_ACCENT: Place = user(
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent",
+    "StartColorMenu",
+);
+const PALETTE: Place = user(
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent",
+    "AccentPalette",
 );
 const LIGHT_SYSTEM: Place = user(PERSONALIZE, "SystemUsesLightTheme");
 const LIGHT_PROGRAMS: Place = user(PERSONALIZE, "AppsUseLightTheme");
@@ -65,6 +80,50 @@ pub const POINTERS: [(&str, &str); 13] = [
     ("SizeAll", "Mover"),
     ("Hand", "Selección de vínculo"),
 ];
+
+/// The files that Windows uses when no others are chosen, in the same order. Without a name, it draws
+/// the oldest ones.
+const FILES_OF_WINDOWS: [&str; POINTERS.len()] = [
+    "aero_arrow.cur",
+    "aero_helpsel.cur",
+    "aero_working.ani",
+    "aero_busy.ani",
+    "",
+    "",
+    "aero_unavail.cur",
+    "aero_ns.cur",
+    "aero_ew.cur",
+    "aero_nwse.cur",
+    "aero_nesw.cur",
+    "aero_move.cur",
+    "aero_link.cur",
+];
+
+/// The usual file of that pointer, which windrost does not need.
+fn usual_file(which: usize) -> String {
+    let name = FILES_OF_WINDOWS[which];
+    if name.is_empty() || system::is_mi_os() {
+        return String::new();
+    }
+    let path = system::folder().join("Cursors").join(name);
+    match path.is_file() {
+        true => path.to_string_lossy().into_owned(),
+        false => String::new(),
+    }
+}
+
+/// The file of each pointer. The usual ones are left empty.
+fn read_cursors() -> Vec<String> {
+    let all = POINTERS.iter().enumerate();
+    all.map(|(which, (name, _))| {
+        let file = user(CURSORS, name).text().unwrap_or_default();
+        match file.eq_ignore_ascii_case(&usual_file(which)) {
+            true => String::new(),
+            false => file,
+        }
+    })
+    .collect()
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Kind {
@@ -164,7 +223,8 @@ pub struct Look {
     pub is_system_dark: bool,
     pub are_programs_dark: bool,
     pub pointer: Pointer,
-    /// The files of the pointers, in the order of `POINTERS`. The empty ones are those of windrost.
+    /// The files of the pointers, in the order of `POINTERS`. The empty ones are those of
+    /// the system.
     pub cursors: Vec<String>,
 }
 
@@ -223,22 +283,26 @@ impl Look {
         let usual = Self::default();
         let picture = PICTURE.text().unwrap_or_default();
         let read = |place: &Place| place.text().unwrap_or_default();
+        let kind = match KIND.number() {
+            Some(2) => Kind::Slides,
+            Some(1) => Kind::Color,
+            _ if picture.is_empty() => Kind::Color,
+            _ => Kind::Picture,
+        };
         Self {
-            kind: match KIND.number() {
-                Some(2) => Kind::Slides,
-                Some(1) => Kind::Color,
-                _ if picture.is_empty() => Kind::Color,
-                _ => Kind::Picture,
-            },
+            kind,
             picture,
             fit: fit_of(&read(&STYLE), &read(&TILE)),
             color: COLOR
                 .text()
                 .and_then(|text| parse_color(&text))
                 .unwrap_or(usual.color),
-            folder: read(&FOLDER),
-            seconds: INTERVAL.number().unwrap_or(usual.seconds),
-            shuffles: is_on(&SHUFFLE, false),
+            folder: slides_folder(kind),
+            seconds: match INTERVAL.number() {
+                Some(interval) => interval / 1000,
+                None => OLD_INTERVAL.number().unwrap_or(usual.seconds),
+            },
+            shuffles: is_on(&SHUFFLE, is_on(&OLD_SHUFFLE, false)),
             // With red in the low bits.
             accent: ACCENT.number().map_or(usual.accent, swapped),
             is_auto: is_on(&AUTO_ACCENT, false),
@@ -246,15 +310,11 @@ impl Look {
             is_system_dark: !is_on(&LIGHT_SYSTEM, true),
             are_programs_dark: !is_on(&LIGHT_PROGRAMS, true),
             pointer: Pointer::read().unwrap_or_default(),
-            cursors: POINTERS
-                .iter()
-                .map(|(name, _)| read(&user(CURSORS, name)))
-                .collect(),
+            cursors: read_cursors(),
         }
     }
 
-    /// Changes something of it, and tells everyone. Outside windrost it does nothing: there the pages
-    /// open those of Windows.
+    /// Changes something of it, and tells everyone.
     pub fn change(change: impl FnOnce(&mut Self)) -> Result<(), String> {
         let old = Self::read();
         let mut new = old.clone();
@@ -264,7 +324,7 @@ impl Look {
 
     /// Sets what is not as in `old`.
     pub fn write(&self, old: &Self) -> Result<(), String> {
-        if self == old || !system::is_mi_os() {
+        if self == old {
             return Ok(());
         }
         let result = self.set(old);
@@ -273,10 +333,22 @@ impl Look {
         result
     }
 
+    fn has_other_background(&self, old: &Self) -> bool {
+        let background = |look: &Self| {
+            let turns = (look.folder.clone(), look.seconds, look.shuffles);
+            (look.kind, look.picture.clone(), look.fit, look.color, turns)
+        };
+        background(self) != background(old)
+    }
+
     fn set(&self, old: &Self) -> Result<(), String> {
         let check = |result: std::io::Result<()>| result.map_err(|error| error.to_string());
         let text = |place: &Place, now: &str| check(place.set_text(now));
         let number = |place: &Place, now: u32| check(place.set_number(now));
+        let is_mi_os = system::is_mi_os();
+        if !is_mi_os && self.has_other_background(old) {
+            explorer::set_background(self, old)?;
+        }
         if (self.fit, self.kind) != (old.fit, old.kind) {
             let (_, style, tile) = FITS[self.fit.min(FITS.len() - 1)];
             text(&STYLE, style)?;
@@ -289,17 +361,24 @@ impl Look {
             text(&FOLDER, &self.folder)?;
         }
         if self.seconds != old.seconds {
-            number(&INTERVAL, self.seconds)?;
+            number(&INTERVAL, self.seconds.saturating_mul(1000))?;
         }
         if self.shuffles != old.shuffles {
             number(&SHUFFLE, self.shuffles.into())?;
         }
         if self.picture != old.picture || self.kind != old.kind {
+            let kind = match self.kind {
+                Kind::Picture => 0,
+                Kind::Color => 1,
+                Kind::Slides => 2,
+            };
             match self.kind {
+                // Windows has already put it.
+                _ if !is_mi_os => number(&KIND, kind)?,
                 Kind::Picture => set_wallpaper(&self.picture)?,
                 Kind::Color | Kind::Slides => {
                     text(&PICTURE, &self.picture)?;
-                    number(&KIND, if self.kind == Kind::Color { 1 } else { 2 })?;
+                    number(&KIND, kind)?;
                 }
             }
         }
@@ -313,6 +392,12 @@ impl Look {
             number(&MENU_ACCENT, kept)?;
             // This one, with red in the high bits.
             number(&TINT, 0xC400_0000 | self.accent)?;
+            if !is_mi_os {
+                let palette = explorer::palette(self.accent);
+                let [red, green, blue] = [palette[16], palette[17], palette[18]];
+                number(&START_ACCENT, u32::from_le_bytes([red, green, blue, 0xFF]))?;
+                check(PALETTE.set_bytes(&palette))?;
+            }
         }
         if self.has_colored_titles != old.has_colored_titles {
             number(&TITLES, self.has_colored_titles.into())?;
@@ -323,15 +408,16 @@ impl Look {
         if self.are_programs_dark != old.are_programs_dark {
             number(&LIGHT_PROGRAMS, (!self.are_programs_dark).into())?;
         }
-        if self.pointer != old.pointer && !self.pointer.write() {
+        // Windows has no function for its size and its color.
+        if is_mi_os && self.pointer != old.pointer && !self.pointer.write() {
             return Err("No se puede cambiar el puntero.".into());
         }
         if self.cursors != old.cursors {
-            for ((name, _), (now, before)) in
-                POINTERS.iter().zip(self.cursors.iter().zip(&old.cursors))
-            {
+            let files = self.cursors.iter().zip(&old.cursors);
+            for (which, ((name, _), (now, before))) in POINTERS.iter().zip(files).enumerate() {
                 if now != before {
-                    text(&user(CURSORS, name), now)?;
+                    let usual = now.is_empty().then(|| usual_file(which));
+                    text(&user(CURSORS, name), usual.as_ref().unwrap_or(now))?;
                 }
             }
             const SET_CURSORS: u32 = 0x57;
@@ -339,6 +425,15 @@ impl Look {
         }
         Ok(())
     }
+}
+
+/// In Windows, the one that is in use may have been chosen in its own page.
+fn slides_folder(kind: Kind) -> String {
+    let found = match kind {
+        Kind::Slides if !system::is_mi_os() => explorer::slideshow_folder(),
+        _ => None,
+    };
+    found.or_else(|| FOLDER.text()).unwrap_or_default()
 }
 
 /// `SystemParametersInfoW`, with a text or nothing.

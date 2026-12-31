@@ -1,6 +1,7 @@
 //! The pages of the background, the colors, the desktop, Start and the pointer. What they choose is in
 //! `look.rs`.
 
+use crate::explorer;
 use crate::grid::{self, Grid, Size, Tile};
 use crate::look::{FITS, Kind, Look, POINTERS, Pointer, USUAL_ACCENT, name_of, own_pictures};
 use crate::native::{Window, announce_change, choose_color, choose_file, choose_folder};
@@ -34,6 +35,8 @@ const POINTER_FILE: u16 = 403;
 const USUAL_POINTER: u16 = 404;
 const ALL_USUAL_POINTERS: u16 = 405;
 
+const LINK: u16 = 409;
+
 const CUSTOM: &str = "Personalizado";
 
 fn is_open(control: Window) -> bool {
@@ -64,6 +67,14 @@ fn is_checked(control: Window) -> bool {
 
 fn check(control: Window, is_on: bool) {
     control.send(cb::SET_CHECK, is_on.into(), 0);
+}
+
+/// In Windows, a button that opens its own page, which has more.
+fn more_in_windows(builder: &mut Builder, text: &str) {
+    if !system::is_mi_os() {
+        builder.heading("Más opciones");
+        builder.button(text, LINK);
+    }
 }
 
 /// Changes the look because of a button, which has nowhere else to say what went wrong.
@@ -187,10 +198,6 @@ const KINDS: [(&str, Kind); 3] = [
 
 impl Background {
     pub fn build(builder: &mut Builder) -> Box<dyn Custom> {
-        if !system::is_mi_os() {
-            let address = "ms-settings:personalization-background";
-            return Link::build(builder, "Fondo de Windows", address);
-        }
         let shown = Look::read().kind;
         let kind = builder.choice("Tipo", KIND);
         fill_list(kind, KINDS.iter().map(|kind| kind.0));
@@ -221,6 +228,7 @@ impl Background {
         if shown != Kind::Color {
             builder.hint("Visible donde la imagen no cubre la pantalla.");
         }
+        more_in_windows(builder, "Fondo de Windows");
         let page = Self {
             shown,
             kind,
@@ -302,6 +310,7 @@ impl Custom for Background {
                     });
                 }
             }
+            (LINK, 0) => window.open("ms-settings:personalization-background"),
             _ => return false,
         }
         self.refresh();
@@ -381,9 +390,6 @@ pub struct Colors {
 
 impl Colors {
     pub fn build(builder: &mut Builder) -> Box<dyn Custom> {
-        if !system::is_mi_os() {
-            return Link::build(builder, "Colores de Windows", "ms-settings:colors");
-        }
         let system = builder.choice("Barra e Inicio", SYSTEM_MODE);
         fill_list(system, MODES);
         let programs = builder.choice("Aplicaciones", PROGRAMS_MODE);
@@ -393,6 +399,7 @@ impl Colors {
         let accent = Swatches::build(builder, "Color de énfasis", ACCENT, &ACCENTS);
         let automatic = builder.switch("Automático", AUTO_ACCENT, "Según la imagen de fondo");
         let titles = builder.switch("Mostrar en", TITLES, "Barras de título");
+        more_in_windows(builder, "Colores de Windows");
         let page = Self {
             system,
             programs,
@@ -433,6 +440,7 @@ impl Custom for Colors {
                 let is_on = is_checked(self.titles);
                 change(window, |look| look.has_colored_titles = is_on);
             }
+            (LINK, 0) => window.open("ms-settings:colors"),
             _ => return false,
         }
         self.refresh();
@@ -464,7 +472,12 @@ const fn place(path: &'static str, name: &'static str) -> Place {
     }
 }
 
-const SIZE: Place = place(r"Software\RustShell\Desktop", "IconSize");
+/// In pixels.
+const SIZE: Place = place(
+    r"Software\Microsoft\Windows\Shell\Bags\1\Desktop",
+    "IconSize",
+);
+const SIZES: [u32; 3] = [32, 48, 96];
 const SORT: Place = place(r"Software\RustShell\Desktop", "Sort");
 const SHOWS_PLAYING: Place = place(r"Software\RustShell\Start", "ShowPlaying");
 const ADVANCED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
@@ -483,7 +496,38 @@ fn set(place: &Place, number: u32) -> Result<(), String> {
     Ok(())
 }
 
-/// The icons of the desktop. RustShell keeps these values when it starts, so there are always some.
+/// The size of the list that is most like that one: in Windows there are more.
+fn size_row(pixels: u32) -> usize {
+    match pixels {
+        ..40 => 0,
+        40..72 => 1,
+        _ => 2,
+    }
+}
+
+/// The desktop of Windows, which is asked and told directly. That of RustShell reads the registry.
+fn windows_desktop() -> Option<explorer::Desktop> {
+    match system::has_rust_shell() {
+        true => None,
+        false => explorer::Desktop::open(),
+    }
+}
+
+fn show_icons(are_shown: bool) -> Result<(), String> {
+    if let Some(desktop) = windows_desktop() {
+        desktop.show_icons(are_shown)?;
+    }
+    set(&HIDES_ICONS, (!are_shown).into())
+}
+
+fn show_extensions(are_shown: bool) -> Result<(), String> {
+    if !system::is_mi_os() {
+        explorer::show_extensions(are_shown)?;
+    }
+    set(&HIDES_EXTENSIONS, (!are_shown).into())
+}
+
+/// The icons of the desktop.
 pub struct Desktop {
     size: Window,
     sort: Window,
@@ -514,32 +558,50 @@ impl Desktop {
 
 impl Custom for Desktop {
     fn refresh(&self) {
-        let row = |place: &Place, usual: u32| place.number().filter(|&n| n < 3).unwrap_or(usual);
-        choose(self.size, row(&SIZE, 1) as usize);
-        choose(self.sort, row(&SORT, 0) as usize);
+        let desktop = windows_desktop();
+        let size = desktop.as_ref().and_then(explorer::Desktop::icon_size);
+        choose(
+            self.size,
+            size.or_else(|| SIZE.number()).map_or(1, size_row),
+        );
+        let sort = match &desktop {
+            // It can be another one, which is not in the list.
+            Some(desktop) => desktop.sort().unwrap_or(usize::MAX),
+            None => SORT.number().filter(|&n| n < 3).unwrap_or(0) as usize,
+        };
+        choose(self.sort, sort);
         check(self.icons, HIDES_ICONS.number().is_none_or(|n| n == 0));
         check(self.extensions, HIDES_EXTENSIONS.number() == Some(0));
     }
 
     fn command(&self, window: Window, id: u16, notice: u16) -> bool {
-        let (place, control) = match id {
-            ICON_SIZE | ICON_SORT => return cb::has_chosen(notice),
-            ICONS => (HIDES_ICONS, self.icons),
-            EXTENSIONS => (HIDES_EXTENSIONS, self.extensions),
+        let result = match (id, notice) {
+            (ICON_SIZE | ICON_SORT, _) => return cb::has_chosen(notice),
+            (ICONS, 0) => show_icons(is_checked(self.icons)),
+            (EXTENSIONS, 0) => show_extensions(is_checked(self.extensions)),
             _ => return false,
         };
-        if notice == 0
-            && let Err(problem) = set(&place, (!is_checked(control)).into())
-        {
+        if let Err(problem) = result {
             window.error(&problem);
         }
         false
     }
 
     fn apply(&self) -> Result<(), String> {
-        for (place, control) in [(&SIZE, self.size), (&SORT, self.sort)] {
-            if let Some(row) = chosen(control) {
-                set(place, row as u32)?;
+        let desktop = windows_desktop();
+        if let Some(row) = chosen(self.size).filter(|&row| row < SIZES.len()) {
+            match &desktop {
+                Some(desktop) if desktop.icon_size().map(size_row) == Some(row) => {}
+                Some(desktop) => desktop.set_icon_size(SIZES[row])?,
+                None if SIZE.number().map(size_row) == Some(row) => {}
+                None => set(&SIZE, SIZES[row])?,
+            }
+        }
+        if let Some(row) = chosen(self.sort) {
+            match &desktop {
+                Some(desktop) if desktop.sort() == Some(row) => {}
+                Some(desktop) => desktop.set_sort(row)?,
+                None => set(&SORT, row as u32)?,
             }
         }
         Ok(())
@@ -552,7 +614,7 @@ pub struct Start {
 
 impl Start {
     pub fn build(builder: &mut Builder) -> Box<dyn Custom> {
-        if !system::is_mi_os() {
+        if !system::has_rust_shell() {
             let address = "ms-settings:personalization-start";
             return Link::build(builder, "Inicio de Windows", address);
         }
@@ -592,8 +654,8 @@ const POINTER_COLORS: [(&str, u32); 9] = [
 ];
 
 pub struct Pointers {
-    size: Slider,
-    color: Swatches,
+    /// Its size and its color, which Windows gives no way to change.
+    look: Option<(Slider, Swatches)>,
     /// The name of the chosen one.
     name: Window,
     shapes: Rc<Grid>,
@@ -604,21 +666,20 @@ pub struct Pointers {
 
 impl Pointers {
     pub fn build(builder: &mut Builder) -> Box<dyn Custom> {
-        if !system::is_mi_os() {
-            let address = "ms-settings:easeofaccess-mousepointer";
-            return Link::build(builder, "Puntero de Windows", address);
-        }
-        let size = builder.slider("Tamaño", (1, Pointer::LARGEST as i32));
-        let color = Swatches::build(builder, "Color", POINTER_COLOR, &POINTER_COLORS);
-        builder.heading("Punteros personalizados");
+        let look = system::is_mi_os().then(|| {
+            let size = builder.slider("Tamaño", (1, Pointer::LARGEST as i32));
+            let color = Swatches::build(builder, "Color", POINTER_COLOR, &POINTER_COLORS);
+            builder.heading("Punteros personalizados");
+            (size, color)
+        });
         let name = builder.row("Tipo de puntero", "");
         let shapes = builder.grid(WHICH_POINTER, Size::Pointer);
         let buttons = [("Examinar…", POINTER_FILE), ("Restablecer", USUAL_POINTER)];
         let (file, buttons) = builder.row_with_buttons("Archivo", "", &buttons);
         builder.button("Restablecer todos", ALL_USUAL_POINTERS);
+        more_in_windows(builder, "Tamaño y color del puntero");
         let page = Self {
-            size,
-            color,
+            look,
             name,
             shapes,
             which: Cell::new(0),
@@ -633,9 +694,11 @@ impl Pointers {
 impl Custom for Pointers {
     fn refresh(&self) {
         let look = Look::read();
-        let size = look.pointer.size as i32;
-        self.size.show(size, &size.to_string());
-        self.color.show(look.pointer.fill);
+        if let Some((size, color)) = &self.look {
+            let now = look.pointer.size as i32;
+            size.show(now, &now.to_string());
+            color.show(look.pointer.fill);
+        }
         let which = self.which.get();
         let tiles = (0..).zip(POINTERS.iter().zip(&look.cursors));
         let tiles = tiles
@@ -654,7 +717,10 @@ impl Custom for Pointers {
     }
 
     fn slide(&self) {
-        let size = self.size.position();
+        let Some((size, _)) = &self.look else {
+            return;
+        };
+        let size = size.position();
         // There is no window here to say anything in: the slider goes back.
         _ = Look::change(|look| look.pointer.size = size as u32);
         self.refresh();
@@ -685,6 +751,7 @@ impl Custom for Pointers {
                     look.cursors.iter_mut().for_each(String::clear);
                 });
             }
+            (LINK, 0) => window.open("ms-settings:easeofaccess-mousepointer"),
             _ => return false,
         }
         self.refresh();
@@ -692,7 +759,7 @@ impl Custom for Pointers {
     }
 
     fn apply(&self) -> Result<(), String> {
-        let result = match self.color.chosen() {
+        let result = match self.look.as_ref().and_then(|look| look.1.chosen()) {
             Some(color) => Look::change(|look| look.pointer = look.pointer.painted(color)),
             None => Ok(()),
         };
@@ -717,6 +784,12 @@ mod tests {
         check(&ACCENTS);
         check(&POINTER_COLORS);
         assert_eq!(row_of(&COLORS, 0x12_3456), COLORS.len());
+    }
+
+    #[test]
+    fn the_sizes_of_the_icons_are_those_of_windows() {
+        assert_eq!(SIZES.map(size_row), [0, 1, 2]);
+        assert_eq!([16, 64, 256].map(size_row), [0, 1, 2]);
     }
 
     #[test]
