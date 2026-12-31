@@ -32,7 +32,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Raise the version
         if: github.event_name == 'workflow_dispatch'
@@ -66,7 +66,7 @@ jobs:
         run: |
           mkdir release
           cp "target/$TARGET/release/windrost-settings.exe" LICENSE Cargo.toml Cargo.lock release/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windrost-settings
           path: release
@@ -80,8 +80,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: windrost-settings
           path: release
