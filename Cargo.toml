@@ -2,7 +2,7 @@
 name = "windrost-settings"
 version = "0.1.0"
 edition = "2024"
-description = "The settings of the system in one plain and fast window, for Windows 10 and 11 and for mi-os"
+description = "The settings of the system in one plain and fast window, for Windows 10 and 11 and for windrost"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/dcapape/windrost-settings"
 

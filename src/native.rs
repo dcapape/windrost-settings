@@ -312,7 +312,7 @@ pub fn until_null(text: &[u16]) -> String {
     String::from_utf16_lossy(&text[..end.unwrap_or(text.len())])
 }
 
-/// One of the functions that only mi-os has, in its `kernel32.dll`.
+/// One of the functions that only windrost has, in its `kernel32.dll`.
 pub fn find_function(name: &CStr) -> Option<*const c_void> {
     // SAFETY: the names end in a null.
     let address = unsafe {
@@ -366,7 +366,7 @@ pub unsafe fn free_global(block: usize) {
     }
 }
 
-/// What a console program writes: in mi-os in UTF-8, and in Windows with its old characters.
+/// What a console program writes: in windrost in UTF-8, and in Windows with its old characters.
 pub fn decode_console(bytes: &[u8]) -> String {
     const OF_CONSOLES: u32 = 1;
     if let Ok(text) = std::str::from_utf8(bytes) {
@@ -848,10 +848,10 @@ pub fn choose_folder(owner: Window, title: &str) -> Option<String> {
     }
 }
 
-/// In mi-os, a window is dark only if its program says that it knows how to be.
+/// In windrost, a window is dark only if its program says that it knows how to be.
 pub fn use_dark_colors() {
     if let Some(address) = find_in("user32.dll", c"MiosUseDarkColors") {
-        // SAFETY: it is the type of that function of mi-os.
+        // SAFETY: it is the type of that function of windrost.
         unsafe {
             let use_them: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(address);
             use_them(1);
@@ -1096,7 +1096,7 @@ pub fn icon(drawing: char, side: i32, color: u32) -> usize {
         draw_text(context, font, &drawing.to_string(), area, true);
         GdiFlush();
         // How white each pixel is says how opaque it is. The color goes already multiplied by it,
-        // except in mi-os, which does it.
+        // except in windrost, which does it.
         let is_multiplied = !crate::system::is_mi_os();
         for at in 0..(side * side) as usize {
             let pixel = bits.add(at);

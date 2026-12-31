@@ -1,4 +1,4 @@
-//! What only mi-os has in the date and time page: the clock of the taskbar and the network time. In
+//! What only windrost has in the date and time page: the clock of the taskbar and the network time. In
 //! Windows its own page does it, which opens with a button.
 
 use crate::formats::write_moment;
@@ -124,7 +124,7 @@ impl Extras {
         self.refresh();
     }
 
-    /// Sets what has been changed. In mi-os the taskbar notices it by itself.
+    /// Sets what has been changed. In windrost the taskbar notices it by itself.
     pub fn apply(&self, window: Window) -> io::Result<()> {
         let is_on = |control: Window| control.send(cb::GET_CHECK, 0, 0) != 0;
         let (clock, seconds) = (is_on(self.clock), is_on(self.seconds));

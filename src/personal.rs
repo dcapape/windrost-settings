@@ -81,7 +81,7 @@ fn row_of(colors: &[(&str, u32)], color: u32) -> usize {
 }
 
 const COLORS: [(&str, u32); 12] = [
-    ("Azul de mi-os", crate::look::USUAL_COLOR),
+    ("Azul de windrost", crate::look::USUAL_COLOR),
     ("Negro", 0x00_0000),
     ("Gris oscuro", 0x4C_4A48),
     ("Gris", 0x7A_7574),
@@ -564,8 +564,8 @@ impl Pointers {
         let file = builder.row("Archivo", "");
         let buttons = builder.buttons(&[
             ("Buscar…", POINTER_FILE),
-            ("El de mi-os", USUAL_POINTER),
-            ("Todos los de mi-os", ALL_USUAL_POINTERS),
+            ("El de windrost", USUAL_POINTER),
+            ("Todos los de windrost", ALL_USUAL_POINTERS),
         ]);
         let page = Self {
             size,
@@ -593,7 +593,7 @@ impl Custom for Pointers {
         let file = &look.cursors[self.which()];
         // Only its name: with the folder it would not fit.
         self.file.set_text(match file.rsplit('\\').next() {
-            None | Some("") => "El de mi-os",
+            None | Some("") => "El de windrost",
             Some(name) => name,
         });
         self.usual.enable(!file.is_empty());

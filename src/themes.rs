@@ -1,5 +1,5 @@
 //! The page of the themes: everything that is chosen in the others, with a name. They are the files
-//! `.theme` that Windows documents, with a section for what only mi-os has.
+//! `.theme` that Windows documents, with a section for what only windrost has.
 
 use crate::look::{FITS, Kind, Look, POINTERS, swapped};
 use crate::native::{Window, wide};
@@ -13,8 +13,8 @@ const SAVE: u16 = 362;
 const DELETE: u16 = 363;
 const LINK: u16 = 364;
 
-/// The names that come with mi-os: the usual look and the same one in dark.
-const OWN: [&str; 2] = ["mi-os claro", "mi-os oscuro"];
+/// The names that come with windrost: the usual look and the same one in dark.
+const OWN: [&str; 2] = ["windrost claro", "windrost oscuro"];
 
 fn own(at: usize) -> Look {
     let is_dark = at == 1;
@@ -103,7 +103,7 @@ fn write(name: &str, look: &Look) -> String {
         format!("SystemMode={}", mode(look.is_system_dark)),
         format!("AppMode={}", mode(look.are_programs_dark)),
         String::new(),
-        "[mi-os]".to_owned(),
+        "[windrost]".to_owned(),
         format!("ColorPrevalence={}", u32::from(look.has_colored_titles)),
         format!("PointerSize={}", look.pointer.size),
         format!("PointerFill={}", swapped(look.pointer.fill)),
@@ -171,10 +171,10 @@ fn parse(text: &str) -> Option<Look> {
     look.is_auto = is_on("VisualStyles", "AutoColorization");
     look.is_system_dark = is_dark("SystemMode");
     look.are_programs_dark = is_dark("AppMode");
-    look.has_colored_titles = is_on("mi-os", "ColorPrevalence");
+    look.has_colored_titles = is_on("windrost", "ColorPrevalence");
     let pointer = look.pointer;
-    let color = |name, usual| number("mi-os", name).map_or(usual, swapped);
-    look.pointer.size = number("mi-os", "PointerSize").unwrap_or(pointer.size);
+    let color = |name, usual| number("windrost", name).map_or(usual, swapped);
+    look.pointer.size = number("windrost", "PointerSize").unwrap_or(pointer.size);
     look.pointer.fill = color("PointerFill", pointer.fill);
     look.pointer.line = color("PointerLine", pointer.line);
     for ((name, _), file) in POINTERS.iter().zip(&mut look.cursors) {

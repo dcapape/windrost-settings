@@ -1,5 +1,5 @@
 //! The keyboards that can be typed with and how they behave. The functions of `input.dll` are in
-//! Windows and in mi-os; only the list of all the layouts there are is asked in another way.
+//! Windows and in windrost; only the list of all the layouts there are is asked in another way.
 
 use crate::formats::data;
 use crate::native::{find_in, until_null, wide};
@@ -74,7 +74,7 @@ struct Profile {
     id: [u16; 260],
 }
 
-/// What mi-os says of each layout.
+/// What windrost says of each layout.
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Described {

@@ -866,7 +866,7 @@ fn is_plain() -> bool {
     system_color(color::WINDOW) == 0xFF_FFFF
 }
 
-/// The dark colors of mi-os.
+/// The dark colors of windrost.
 fn is_dark() -> bool {
     const DARK_WINDOW: u32 = 0x20_2020;
     system_color(color::WINDOW) == DARK_WINDOW

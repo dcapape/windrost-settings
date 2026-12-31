@@ -1,5 +1,5 @@
 //! How everything looks: what is behind the icons, the colors and the pointer. It is where Windows
-//! keeps it, and what Windows does not have, where RustShell and the kernel of mi-os look for it.
+//! keeps it, and what Windows does not have, where RustShell and the kernel of windrost look for it.
 //! Every page reads it whole and changes its part, and a theme is all of it in a file.
 
 use crate::native::{announce, find_in, wide};
@@ -116,7 +116,7 @@ impl Pointer {
     fn read() -> Option<Self> {
         let address = find_in("user32.dll", c"MiosGetPointerLook")?;
         let mut look = [0_u32; 3];
-        // SAFETY: it is the type of that function of mi-os.
+        // SAFETY: it is the type of that function of windrost.
         let found = unsafe {
             let get: unsafe extern "system" fn(*mut [u32; 3]) -> i32 = std::mem::transmute(address);
             get(&mut look)
@@ -130,7 +130,7 @@ impl Pointer {
             return false;
         };
         let look = [self.size.clamp(1, Self::LARGEST), self.fill, self.line];
-        // SAFETY: it is the type of that function of mi-os.
+        // SAFETY: it is the type of that function of windrost.
         unsafe {
             let set: unsafe extern "system" fn(*const [u32; 3]) -> i32 =
                 std::mem::transmute(address);
@@ -164,7 +164,7 @@ pub struct Look {
     pub is_system_dark: bool,
     pub are_programs_dark: bool,
     pub pointer: Pointer,
-    /// The files of the pointers, in the order of `POINTERS`. The empty ones are those of mi-os.
+    /// The files of the pointers, in the order of `POINTERS`. The empty ones are those of windrost.
     pub cursors: Vec<String>,
 }
 
@@ -253,7 +253,7 @@ impl Look {
         }
     }
 
-    /// Changes something of it, and tells everyone. Outside mi-os it does nothing: there the pages
+    /// Changes something of it, and tells everyone. Outside windrost it does nothing: there the pages
     /// open those of Windows.
     pub fn change(change: impl FnOnce(&mut Self)) -> Result<(), String> {
         let old = Self::read();
@@ -368,7 +368,7 @@ fn set_wallpaper(path: &str) -> Result<(), String> {
 /// The pictures that come with the system.
 pub fn own_pictures() -> Vec<String> {
     let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-    let folder = PathBuf::from(windows).join(r"Web\Wallpaper\mi-os");
+    let folder = PathBuf::from(windows).join(r"Web\Wallpaper\windrost");
     let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
     let mut all: Vec<_> = files
         .map(|file| file.path().to_string_lossy().into_owned())

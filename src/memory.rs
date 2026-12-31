@@ -118,7 +118,7 @@ impl Choice {
     /// Keeps it for the next start.
     pub fn keep(self) -> Result<(), String> {
         if !system::is_mi_os() {
-            return Err("Solo se puede hacer en mi-os.".into());
+            return Err("Solo se puede hacer en windrost.".into());
         }
         let result = FILES.set_texts(&self.write());
         result.map_err(|error| format!("No se puede guardar: {error}"))
@@ -192,7 +192,7 @@ fn write_files(all: &[File]) -> String {
     }
 }
 
-/// What can only be changed here in mi-os.
+/// What can only be changed here in windrost.
 struct Form {
     how: Window,
     smallest: Window,

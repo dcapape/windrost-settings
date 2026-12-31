@@ -1,5 +1,5 @@
 //! The settings of the system, all in one window with plain controls. It works in Windows 10 and 11
-//! and also in mi-os, so it only uses what they all have; what each one gives in its own way is in
+//! and also in windrost, so it only uses what they all have; what each one gives in its own way is in
 //! `system.rs`, `zones.rs` and `region.rs`.
 
 #![windows_subsystem = "windows"]
@@ -209,7 +209,7 @@ impl Page {
         }
     }
 
-    /// Its code in "Segoe MDL2 Assets", which Windows 10, Windows 11 and mi-os have.
+    /// Its code in "Segoe MDL2 Assets", which Windows 10, Windows 11 and windrost have.
     fn icon(self) -> char {
         match self {
             Self::Clock => '\u{E823}',

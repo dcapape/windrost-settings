@@ -15,7 +15,7 @@ pub struct Clock {
     now: Window,
     choice: Window,
     daylight: Window,
-    /// Only in mi-os.
+    /// Only in windrost.
     extras: Option<Extras>,
     zones: Vec<Zone>,
 }

@@ -1,5 +1,5 @@
 //! Changing the network with the programs of the system, `netsh.exe` and `ipconfig.exe`, which are
-//! the same in Windows and in mi-os. Only an administrator can: this program opens itself again with
+//! the same in Windows and in windrost. Only an administrator can: this program opens itself again with
 //! permission, and that other one is what runs them. The clock and the page file are set in the same
 //! way.
 
