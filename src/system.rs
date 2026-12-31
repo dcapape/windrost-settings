@@ -1,4 +1,4 @@
-//! What the system says about itself, asked in ways that mi-os and Windows share.
+//! What the system says about itself, asked in ways that windrost and Windows share.
 
 use crate::native::{find_function, find_in, until_null, wide};
 use std::arch::x86_64::__cpuid;
@@ -47,7 +47,7 @@ unsafe extern "system" {
     fn GlobalMemoryStatusEx(memory: *mut Memory) -> i32;
 }
 
-/// The version of mi-os, if this is mi-os: its `kernel32.dll` has a function that says it.
+/// The version of windrost, if this is windrost: its `kernel32.dll` has a function that says it.
 fn mi_os_version() -> Option<String> {
     type Say = unsafe extern "system" fn() -> *const i8;
     let address = find_function(c"MiosVersion")?;
@@ -73,7 +73,7 @@ pub fn is_elevated() -> bool {
 
 pub fn name() -> String {
     if let Some(version) = mi_os_version() {
-        return format!("mi-os {version}");
+        return format!("windrost {version}");
     }
     let mut version = Version {
         size: size_of::<Version>() as u32,

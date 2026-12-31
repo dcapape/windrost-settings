@@ -329,7 +329,7 @@ fn write_minute(minute: u32) -> String {
     format!("{}:{:02}", minute / 60, minute % 60)
 }
 
-/// The night light of mi-os.
+/// The night light of windrost.
 pub struct Night {
     is_on: Window,
     warmth: Slider,
@@ -434,7 +434,7 @@ const TINTS: [(&str, u32); 6] = [
     ("Gris", 0xC8_C8C8),
 ];
 
-/// The tint of the whole screen of mi-os.
+/// The tint of the whole screen of windrost.
 pub struct Tint {
     is_on: Window,
     color: Window,

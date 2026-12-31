@@ -311,7 +311,7 @@ pub fn until_null(text: &[u16]) -> String {
     String::from_utf16_lossy(&text[..end.unwrap_or(text.len())])
 }
 
-/// One of the functions that only mi-os has, in its `kernel32.dll`.
+/// One of the functions that only windrost has, in its `kernel32.dll`.
 pub fn find_function(name: &CStr) -> Option<*const c_void> {
     // SAFETY: the names end in a null.
     let address = unsafe {
@@ -365,7 +365,7 @@ pub unsafe fn free_global(block: usize) {
     }
 }
 
-/// What a console program writes: in mi-os in UTF-8, and in Windows with its old characters.
+/// What a console program writes: in windrost in UTF-8, and in Windows with its old characters.
 pub fn decode_console(bytes: &[u8]) -> String {
     const OF_CONSOLES: u32 = 1;
     if let Ok(text) = std::str::from_utf8(bytes) {

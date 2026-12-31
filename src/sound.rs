@@ -1,4 +1,4 @@
-//! The sound devices, through the COM interfaces that Windows and mi-os share. Everything is looked
+//! The sound devices, through the COM interfaces that Windows and windrost share. Everything is looked
 //! for when a page needs it: loading it with the program would make the window open later.
 
 use crate::native::{find_in, read_wide, until_null};
@@ -176,7 +176,7 @@ impl Devices {
     }
 }
 
-/// Whether both sides sound the same. Only mi-os says so.
+/// Whether both sides sound the same. Only windrost says so.
 pub fn is_mono() -> Option<bool> {
     type Get = unsafe extern "system" fn() -> i32;
     let address = find_in("mmdevapi.dll", c"MiosIsMono")?;

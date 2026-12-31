@@ -1,4 +1,4 @@
-//! The page of the taskbar. That of mi-os is RustShell, which reads these values when it is told that
+//! The page of the taskbar. That of windrost is RustShell, which reads these values when it is told that
 //! a setting has changed. Windows does not document its own: there, a button opens its page.
 
 use crate::native::{Window, announce_change};
@@ -121,7 +121,7 @@ fn is_checked(place: &Place, usual: bool) -> bool {
 }
 
 pub struct Page {
-    /// None outside mi-os.
+    /// None outside windrost.
     lists: Vec<Window>,
     boxes: Vec<Window>,
 }

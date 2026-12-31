@@ -104,7 +104,7 @@ pub struct Page {
     devices: Option<Devices>,
     output: Option<Level>,
     input: Option<Level>,
-    /// Only in mi-os.
+    /// Only in windrost.
     mono: Option<Window>,
     /// What there was when the page was built, even if its volume cannot be changed.
     shown: [Option<String>; 2],

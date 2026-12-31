@@ -1,4 +1,4 @@
-//! The manifest, which Windows needs and mi-os ignores: it asks for the current controls, and not
+//! The manifest, which Windows needs and windrost ignores: it asks for the current controls, and not
 //! those of Windows 95, and says that the window adapts to the scale of each screen. It is written
 //! by hand so as not to need a resource compiler.
 

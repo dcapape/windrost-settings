@@ -31,7 +31,7 @@ unsafe extern "system" {
     fn SetUserGeoName(country: *const u16) -> i32;
 }
 
-/// `MiosSetUserLocale`, which only mi-os has: Windows does not let programs choose the language of
+/// `MiosSetUserLocale`, which only windrost has: Windows does not let programs choose the language of
 /// the formats.
 type SetLanguage = unsafe extern "system" fn(*const u16) -> i32;
 

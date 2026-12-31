@@ -1,4 +1,4 @@
-//! The proxy page. It is kept by `wininet.dll`, in Windows and in mi-os, and it is only that of the
+//! The proxy page. It is kept by `wininet.dll`, in Windows and in windrost, and it is only that of the
 //! user: no permission is needed.
 
 use crate::native::{Window, free_global, read_wide, wide};
@@ -31,7 +31,7 @@ struct Settings {
     bypass: String,
 }
 
-// It is not loaded by name: mi-os has these functions in another DLL, and only gives them to whoever
+// It is not loaded by name: windrost has these functions in another DLL, and only gives them to whoever
 // says from the start that it needs them.
 #[link(name = "wininet", kind = "raw-dylib")]
 unsafe extern "system" {
@@ -194,7 +194,7 @@ fn join_bypass(exceptions: &str, is_local: bool) -> String {
     }
 }
 
-/// The two that mi-os cannot do: a script would have to be run.
+/// The two that windrost cannot do: a script would have to be run.
 struct Automatic {
     detect: Window,
     by_script: Window,

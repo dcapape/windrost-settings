@@ -1,5 +1,5 @@
 //! Bluetooth, through `bluetoothapis.dll`. What Windows only lets its own window do, which is turning
-//! the radio on and connecting, mi-os gives with functions of its own.
+//! the radio on and connecting, windrost gives with functions of its own.
 
 use crate::native::{Window, find_function, find_in, until_null, wm};
 use std::ffi::{CStr, c_void};
@@ -90,7 +90,7 @@ fn function<T: Copy>(name: &CStr) -> Option<T> {
 
 fn own<T: Copy>(name: &CStr) -> Option<T> {
     let address = find_function(name)?;
-    // SAFETY: same as above, with those of mi-os.
+    // SAFETY: same as above, with those of windrost.
     Some(unsafe { std::mem::transmute_copy(&address) })
 }
 
@@ -122,7 +122,7 @@ pub fn power() -> Power {
     }
 }
 
-/// Only in mi-os.
+/// Only in windrost.
 pub fn turn(is_on: bool) {
     type Set = unsafe extern "system" fn(i32) -> i32;
     if let Some(set) = own::<Set>(c"MiosSetBluetooth") {

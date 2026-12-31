@@ -1,5 +1,5 @@
 //! What the system says about its screens, and how it is changed: with the functions that Windows and
-//! mi-os share, except for the colors, which each one has in its own way.
+//! windrost share, except for the colors, which each one has in its own way.
 
 use crate::native::{find_in, local_time, until_null, wide};
 use std::ffi::c_void;
@@ -194,7 +194,7 @@ impl Mode {
     }
 }
 
-/// The colors the screen of mi-os is shown with, as in its `comun::window::DisplayColors`.
+/// The colors the screen of windrost is shown with, as in its `comun::window::DisplayColors`.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Default, Debug)]
 pub struct Colors {
@@ -213,7 +213,7 @@ pub struct Colors {
 }
 
 impl Colors {
-    /// Nothing outside mi-os.
+    /// Nothing outside windrost.
     pub fn read() -> Option<Self> {
         type Get = unsafe extern "system" fn(*mut Colors) -> i32;
         let address = find_in("user32.dll", c"MiosGetDisplayColors")?;
@@ -277,14 +277,14 @@ unsafe extern "system" {
     fn GetSystemPowerStatus(status: *mut [u8; 12]) -> i32;
 }
 
-/// The brightness of the screen: the one of mi-os, or in Windows the one of a laptop, which is
+/// The brightness of the screen: the one of windrost, or in Windows the one of a laptop, which is
 /// asked of its panel.
 pub enum Brightness {
     Own,
     Panel { device: usize, levels: Vec<u8> },
 }
 
-/// The percentage that mi-os does not go below.
+/// The percentage that windrost does not go below.
 const DARKEST: i32 = 10;
 
 impl Brightness {

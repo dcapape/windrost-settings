@@ -27,7 +27,7 @@ unsafe extern "system" {
     ) -> i32;
 }
 
-/// `MiosSetUserLanguages`, which only mi-os has.
+/// `MiosSetUserLanguages`, which only windrost has.
 type Set = unsafe extern "system" fn(*const u16) -> i32;
 
 /// The names of those the user prefers, with the first one first.
@@ -113,7 +113,7 @@ impl Page {
         }
         first.send(cb::SET_SELECTED, 0, 0);
         builder.note("Los programas usan el primero que tengan, cuando se vuelven a abrir.");
-        builder.note("Lo que es de mi-os está solo en español.");
+        builder.note("Lo que es de windrost está solo en español.");
         builder.heading("Añadir otro");
         let new = builder.choice("Nuevo", NEW);
         for (_, shown) in &page.others {

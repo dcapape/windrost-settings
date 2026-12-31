@@ -162,7 +162,7 @@ pub fn all() -> Vec<Zone> {
     zones
 }
 
-/// Where mi-os has the descriptions, which in Windows are in the registry.
+/// Where windrost has the descriptions, which in Windows are in the registry.
 const FILE: &str = r"C:\Windows\System32\zonas.txt";
 
 /// By the name of the zone. Each one is a line with its name, its description and its rule,
@@ -260,7 +260,7 @@ pub fn choose(zone: &Zone, year: u16, daylight: bool) -> io::Result<()> {
 }
 
 /// In Windows, any user can change the zone, but the program has to say that it is going to.
-/// mi-os has no permissions, and this does nothing there.
+/// windrost has no permissions, and this does nothing there.
 fn allow_change() {
     const THIS_PROCESS: isize = -1;
     const ADJUST_AND_QUERY: u32 = 0x28;

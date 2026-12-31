@@ -1,6 +1,6 @@
 //! The few settings that no function gives: those of the taskbar, of the network time
 //! and of the page file. This only
-//! looks at them and changes them in mi-os.
+//! looks at them and changes them in windrost.
 
 use crate::native::{until_null, wide};
 use std::ffi::c_void;

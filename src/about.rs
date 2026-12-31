@@ -29,7 +29,7 @@ impl About {
                 format!("{letter} {total}, {free} libres"),
             ));
         }
-        // That of mi-os: in Windows it would seem that of Windows.
+        // That of windrost: in Windows it would seem that of Windows.
         if system::is_mi_os() {
             rows.push(("Licencia", "GPL, versión 3 o posterior".into()));
         }

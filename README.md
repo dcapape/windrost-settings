@@ -4,36 +4,36 @@ The settings of the system in one plain window: a tree with a few pages, where o
 is open, and nothing else to load. It is a native Win32 program written in Rust, with no
 dependencies, in a single file of less than a megabyte.
 
-It works on Windows 10 (1709 or later) and 11, and it is the settings window of mi-os, an operating
+It works on Windows 10 (1709 or later) and 11, and it is the settings window of windrost, an operating
 system that runs Windows programs. Its interface is in Spanish.
 
 ## Pages
 
 | Page | What it has | Opens with |
 |---|---|---|
-| Fecha y hora | Time zone and daylight saving time; in mi-os, also the clock of the taskbar and Internet time | `hora` |
+| Fecha y hora | Time zone and daylight saving time; in windrost, also the clock of the taskbar and Internet time | `hora` |
 | Región | Country, first day of the week, and how dates and times are written | `región` |
 | Región → Números | Decimal and thousands separators, digits, groups, negative numbers, lists and measures | `números` |
 | Región → Moneda | Symbol, position, separators and digits of the amounts of money | `moneda` |
 | Red | Each network card: state, addresses, DNS servers and data. Turning it off and on, changing its name and asking for the address again. It can be copied as text | `red` |
-| Red → Wi-Fi | Only in mi-os: turning it on and off, the networks around and those that are known, going into them, also into the hidden ones, and forgetting them | `wifi` |
+| Red → Wi-Fi | Only in windrost: turning it on and off, the networks around and those that are known, going into them, also into the hidden ones, and forgetting them | `wifi` |
 | Red → IPv4 | Address, mask, gateway and DNS servers, automatic or chosen | `ipv4` |
 | Red → IPv6 | The same, with IPv6 | `ipv6` |
 | Red → Proxy | Proxy server and its exceptions; on Windows, also automatic detection and the script | `proxy` |
-| Bluetooth | The paired devices, by groups, and removing them. In mi-os, also turning it on and off, and connecting and disconnecting each device | `bluetooth` |
-| Bluetooth → Agregar dispositivo | Only in mi-os: the devices around, and pairing with them | `agregar` |
+| Bluetooth | The paired devices, by groups, and removing them. In windrost, also turning it on and off, and connecting and disconnecting each device | `bluetooth` |
+| Bluetooth → Agregar dispositivo | Only in windrost: the devices around, and pairing with them | `agregar` |
 | Pantalla | Resolution, orientation and refresh rate of each screen, which go back by themselves unless they are confirmed, and the brightness | `pantalla` |
-| Pantalla → Luz nocturna | Only in mi-os: how warm it is, and its hours | `luz` |
-| Pantalla → Tono | Only in mi-os: a tint for the whole screen | `tono` |
-| Barra de tareas | In mi-os: its position, alignment and size, the search, how windows are grouped, whether it hides and which icons it shows. In Windows, a button that opens its page | `barra` |
-| Sonido | Volume, balance and mute of the speakers, their format, the other devices and a test sound; the microphone too, if there is one. In mi-os, also mono sound | `sonido` |
+| Pantalla → Luz nocturna | Only in windrost: how warm it is, and its hours | `luz` |
+| Pantalla → Tono | Only in windrost: a tint for the whole screen | `tono` |
+| Barra de tareas | In windrost: its position, alignment and size, the search, how windows are grouped, whether it hides and which icons it shows. In Windows, a button that opens its page | `barra` |
+| Sonido | Volume, balance and mute of the speakers, their format, the other devices and a test sound; the microphone too, if there is one. In windrost, also mono sound | `sonido` |
 | Sonido → Programas | The volume of the system and of each program that is using the sound, and a button that puts all of them back | `programas` |
 | Idioma | The languages in which programs show their texts, in order | `idioma` |
 | Teclado | Layout in use, how long a key takes to repeat and how fast it does, with a field to try it | `teclado` |
 | Teclado → Distribuciones | The layouts to type with: adding, removing and choosing the first one | `distribuciones` |
 | Teclado → Accesibilidad | Sticky keys, filter keys and a sound for the lock keys | `accesibilidad` |
-| Ratón | Speed of the pointer, and going further when it is moved fast; the main button, the lines of the wheel and the time of the double click. In mi-os, also the speed of the touchpad, if there is one | `ratón` |
-| Sistema | The memory, and the page file with its size and how much of it is in use. In mi-os, also choosing that the system manages it, its smallest and largest sizes, or having none, as in the "Virtual memory" window of Windows; it is applied on restarting. In Windows, a button opens that window | `sistema` |
+| Ratón | Speed of the pointer, and going further when it is moved fast; the main button, the lines of the wheel and the time of the double click. In windrost, also the speed of the touchpad, if there is one | `ratón` |
+| Sistema | The memory, and the page file with its size and how much of it is in use. In windrost, also choosing that the system manages it, its smallest and largest sizes, or having none, as in the "Virtual memory" window of Windows; it is applied on restarting. In Windows, a button opens that window | `sistema` |
 | Sistema → Acerca de | System, processor, memory and disk, which can be copied as text | `acerca` |
 
 `windrost-settings región` opens that page. The names Windows gives them, such as
@@ -50,21 +50,21 @@ to the user and is changed with `wininet.dll`.
 
 ## Differences between systems
 
-- The language of the formats can only be chosen in mi-os: Windows does not let programs change it.
+- The language of the formats can only be chosen in windrost: Windows does not let programs change it.
   There, the page shows it and has a button that opens the page of Windows.
-- The other options of the taskbar can only be changed in mi-os too, where they are those of its taskbar,
+- The other options of the taskbar can only be changed in windrost too, where they are those of its taskbar,
   [RustShell](https://github.com/dcapape/RustShell/tree/mi-os). In Windows, a button opens its page.
-- The clock of the taskbar and Internet time can only be changed in mi-os: Windows has no functions for
-  them. There, a button opens the page of Windows. In mi-os they are in the same registry values as in
+- The clock of the taskbar and Internet time can only be changed in windrost: Windows has no functions for
+  them. There, a button opens the page of Windows. In windrost they are in the same registry values as in
   Windows, and `w32tm.exe` sets the time, after asking for permission.
-- The page file can only be changed in mi-os, where it is in the same registry value as in Windows
+- The page file can only be changed in windrost, where it is in the same registry value as in Windows
   (`PagingFiles`), after asking for permission too.
 - VPN, airplane mode, mobile hotspot and data usage per program are only in Windows. The network page has
-  buttons there that open the pages of Windows, and also that of Wi-Fi: the one here is only for mi-os,
+  buttons there that open the pages of Windows, and also that of Wi-Fi: the one here is only for windrost,
   although it only uses `wlanapi.dll`, because it has not been tested in Windows.
 - Several addresses on a card, WINS, metrics and sharing are not included. A card that has several IPv4
   addresses is left with one if its address is changed here.
-- Bluetooth can only be turned on in mi-os: Windows has no functions for it, nor for connecting a device.
+- Bluetooth can only be turned on in windrost: Windows has no functions for it, nor for connecting a device.
   Adding devices is also left to Windows, which has the drivers of each one. There, a button opens its
   page, and devices of low energy are not listed.
 - Night light, scale, HDR, color filters, graphics of each program and mono sound have no public functions
@@ -72,14 +72,14 @@ to the user and is changed with `wininet.dll`.
 - The brightness is that of the panel of a laptop. That of other screens is not included.
 - The device that is used by default can only be changed in Windows, where a button opens the page that
   does it: there is no public function for it.
-- The languages of the programs can only be changed in mi-os. In Windows the page shows them, and has a button
+- The languages of the programs can only be changed in windrost. In Windows the page shows them, and has a button
   that opens the page of Windows, which is also the one that downloads new languages.
 - In Windows, adding a layout may also add its language to those of the user: Windows decides it.
 - Input methods, voice, other calendars and native digits are not included.
 
 ## State
 
-The tests that change settings are run in mi-os, in a virtual machine. On Windows it has only been
+The tests that change settings are run in windrost, in a virtual machine. On Windows it has only been
 checked that all the functions it uses exist: **changing the region, number and money formats, the
 network, the proxy, the screen, the sound, the keyboard and the mouse has not been tested there yet**.
 
