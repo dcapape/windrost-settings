@@ -172,3 +172,44 @@ fn the_taskbar_hides() {
         assert!(wait(|| explorer::taskbar_hides() == hides), "{hides}");
     }
 }
+
+#[link(name = "user32", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn FindWindowW(class: *const u16, title: *const u16) -> usize;
+    fn GetWindowRect(window: usize, area: *mut [i32; 4]) -> i32;
+}
+
+fn taskbar_area() -> [i32; 4] {
+    let mut area = [0; 4];
+    let class = crate::native::wide("Shell_TrayWnd");
+    // SAFETY: the name ends in a null, and there is room for the four numbers.
+    unsafe { GetWindowRect(FindWindowW(class.as_ptr(), std::ptr::null()), &mut area) };
+    area
+}
+
+/// It only says what happens: not every update of Windows lets the taskbar be moved.
+#[test]
+#[ignore = "it changes the settings of Windows"]
+fn the_taskbar_is_moved() {
+    if !is_disposable() {
+        return;
+    }
+    println!("{:?}: {:?}", system::build(), taskbar_area());
+    for (name, numbers) in [
+        ("TaskbarLocation", [1, 0, 2, 3]),
+        ("TaskbarSize", [1, 0, 1, 0]),
+    ] {
+        let place = Place {
+            root: Root::User,
+            path: r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+            name,
+        };
+        let before = place.number();
+        for number in numbers {
+            place.set_number(number).unwrap();
+            crate::native::announce("TraySettings");
+            std::thread::sleep(Duration::from_secs(2));
+            println!("{name} {before:?} -> {number}: {:?}", taskbar_area());
+        }
+    }
+}
