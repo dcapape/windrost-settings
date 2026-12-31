@@ -4,7 +4,7 @@ use crate::native::*;
 use crate::tree::{Header, Notice, Tree};
 use crate::{
     CLASS, Page, TITLE, about, address, bar, bluetooth, cards, clock, devices, formats, languages,
-    memory, mouse, netsh, proxy, region, screen, typing, volume, wifi, wireless,
+    memory, mouse, netsh, personal, proxy, region, screen, themes, typing, volume, wifi, wireless,
 };
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -58,6 +58,21 @@ pub mod field {
     pub const CHANGED: u16 = 0x300;
 }
 
+/// What the pages do that need nothing else from the window.
+pub trait Custom {
+    /// Some setting has changed, here or in another program.
+    fn refresh(&self) {}
+
+    /// Says whether something has been chosen that has to be set with `apply`.
+    fn command(&self, window: Window, id: u16, notice: u16) -> bool;
+
+    fn slide(&self) {}
+
+    fn apply(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
 /// What a page has inside.
 pub enum Content {
     Clock(clock::Clock),
@@ -79,6 +94,7 @@ pub enum Content {
     Aids(typing::Aids),
     Mouse(mouse::Page),
     Taskbar(bar::Page),
+    Custom(Box<dyn Custom>),
     Languages(languages::Page),
     System(memory::Page),
     About(about::About),
@@ -421,6 +437,12 @@ impl App {
             Page::Display => Content::Display(screen::Page::build(&mut builder)),
             Page::Night => Content::Night(screen::Night::build(&mut builder)),
             Page::Tint => Content::Tint(screen::Tint::build(&mut builder)),
+            Page::Personal => Content::Custom(themes::Page::build(&mut builder)),
+            Page::Background => Content::Custom(personal::Background::build(&mut builder)),
+            Page::Colors => Content::Custom(personal::Colors::build(&mut builder)),
+            Page::Desktop => Content::Custom(personal::Desktop::build(&mut builder)),
+            Page::Start => Content::Custom(personal::Start::build(&mut builder)),
+            Page::Pointer => Content::Custom(personal::Pointers::build(&mut builder)),
             Page::Taskbar => Content::Taskbar(bar::Page::build(&mut builder)),
             Page::Sound => Content::Sound(volume::Page::build(&mut builder)),
             Page::Programs => Content::Programs(volume::Programs::build(&mut builder)),
@@ -564,8 +586,11 @@ impl App {
         }
         // The old ones are deleted here, when nobody uses them.
         *self.fonts.borrow_mut() = fonts;
-        self.tree
-            .set_scale(self.scaled(TREE_ROW), self.scaled(16), is_plain());
+        self.tree.set_scale(
+            self.scaled(TREE_ROW),
+            self.scaled(16),
+            is_plain() || is_dark(),
+        );
         for (which, side) in [(0, 16), (1, 32)] {
             let icon = icon(GEAR, self.scaled(side), ACCENT);
             // The old one, if there was one, is lost when the program closes.
@@ -630,6 +655,7 @@ impl App {
             }
             Some(Content::Layouts(page)) => page.command(self.window, id, notice),
             Some(Content::Taskbar(page)) => page.command(self.window, id, notice),
+            Some(Content::Custom(page)) => page.command(self.window, id, notice),
             Some(Content::Languages(page)) => page.command(self.window, id, notice),
             Some(Content::Aids(page)) => {
                 page.command(id, notice);
@@ -709,6 +735,7 @@ impl App {
             Some(Content::Keyboard(page)) => page.slide(),
             Some(Content::Aids(page)) => page.slide(slider),
             Some(Content::Mouse(page)) => page.slide(slider),
+            Some(Content::Custom(page)) => page.slide(),
             _ => {}
         }
     }
@@ -775,6 +802,9 @@ impl App {
             Some(Content::Formats(formats)) => formats.refresh(),
             Some(Content::Proxy(page)) => page.refresh(),
             Some(Content::Taskbar(page)) => page.refresh(),
+            // Not while it is being dragged: the slider would be moved under the pointer.
+            Some(Content::Custom(page)) if !self.is_sliding.get() => page.refresh(),
+            Some(Content::Custom(_)) => {}
             // The network, the screen, the sound, the keyboard and the mouse are looked at every second.
             Some(
                 Content::Network(_)
@@ -823,6 +853,7 @@ impl App {
             }
             Some(Content::Layouts(page)) => page.apply(),
             Some(Content::Taskbar(page)) => page.apply(),
+            Some(Content::Custom(page)) => page.apply(),
             Some(Content::Languages(page)) => page.apply(),
             // The others do it when their button is pressed.
             _ => Ok(()),
@@ -833,6 +864,12 @@ impl App {
 /// Black on white, and not a contrast theme.
 fn is_plain() -> bool {
     system_color(color::WINDOW) == 0xFF_FFFF
+}
+
+/// The dark colors of mi-os.
+fn is_dark() -> bool {
+    const DARK_WINDOW: u32 = 0x20_2020;
+    system_color(color::WINDOW) == DARK_WINDOW
 }
 
 /// For when the focus moves with the keys.
@@ -958,10 +995,12 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
         }
         wm::COLOR_STATIC => {
             const GRAY: u32 = 0x57_5757;
+            const LIGHT_GRAY: u32 = 0xB4_B4B4;
             let is_label = Window(l as usize).id() == id::LABEL;
-            let color = match is_label && is_plain() {
-                true => GRAY,
-                false => system_color(color::WINDOW_TEXT),
+            let color = match is_label {
+                true if is_plain() => GRAY,
+                true if is_dark() => LIGHT_GRAY,
+                _ => system_color(color::WINDOW_TEXT),
             };
             set_text_color(w, color);
             return system_brush(color::WINDOW) as isize;
@@ -996,6 +1035,15 @@ unsafe extern "system" fn procedure(window: usize, message: u32, w: usize, l: is
             if let Some(&page) = Page::shown().get(w) {
                 app.show(page);
             }
+        }
+        // The icons of the tree have the color of its text.
+        wm::COLORS_CHANGED => {
+            app.tree.set_scale(
+                app.scaled(TREE_ROW),
+                app.scaled(16),
+                is_plain() || is_dark(),
+            );
+            app.window.repaint();
         }
         wm::DPI_CHANGED => {
             app.set_scale(w as u32 & 0xFFFF);

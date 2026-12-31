@@ -25,7 +25,13 @@ system that runs Windows programs. Its interface is in Spanish.
 | Pantalla | Resolution, orientation and refresh rate of each screen, which go back by themselves unless they are confirmed, and the brightness | `pantalla` |
 | Pantalla → Luz nocturna | Only in mi-os: how warm it is, and its hours | `luz` |
 | Pantalla → Tono | Only in mi-os: a tint for the whole screen | `tono` |
-| Barra de tareas | In mi-os: its position, alignment and size, the search, how windows are grouped, whether it hides and which icons it shows. In Windows, a button that opens its page | `barra` |
+| Personalización | Only in mi-os: the themes, which keep the background, the colors and the pointer | `personalización` |
+| Personalización → Fondo | Only in mi-os: a picture, a color or the pictures of a folder by turns | `fondo` |
+| Personalización → Colores | Only in mi-os: light or dark, and the accent color | `colores` |
+| Personalización → Escritorio | Only in mi-os: its icons, their size and their order, and the extensions of the files | `escritorio` |
+| Personalización → Inicio | Only in mi-os: whether it shows what is playing | `inicio` |
+| Personalización → Puntero | Only in mi-os: its size, its color and a file for each shape | `puntero` |
+| Personalización → Barra de tareas | In mi-os: its position, alignment and size, the search, how windows are grouped, whether it hides and which icons it shows. In Windows, a button that opens its page | `barra` |
 | Sonido | Volume, balance and mute of the speakers, their format, the other devices and a test sound; the microphone too, if there is one. In mi-os, also mono sound | `sonido` |
 | Sonido → Programas | The volume of the system and of each program that is using the sound, and a button that puts all of them back | `programas` |
 | Idioma | The languages in which programs show their texts, in order | `idioma` |
@@ -54,6 +60,8 @@ to the user and is changed with `wininet.dll`.
   There, the page shows it and has a button that opens the page of Windows.
 - The other options of the taskbar can only be changed in mi-os too, where they are those of its taskbar,
   [RustShell](https://github.com/dcapape/RustShell/tree/mi-os). In Windows, a button opens its page.
+- The personalization pages have a button that opens the one of Windows. In mi-os, what Windows also has
+  is in the same registry values, and the themes are `.theme` files.
 - The clock of the taskbar and Internet time can only be changed in mi-os: Windows has no functions for
   them. There, a button opens the page of Windows. In mi-os they are in the same registry values as in
   Windows, and `w32tm.exe` sets the time, after asking for permission.

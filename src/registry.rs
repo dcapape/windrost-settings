@@ -1,6 +1,5 @@
-//! The few settings that no function gives: those of the taskbar, of the network time
-//! and of the page file. This only
-//! looks at them and changes them in mi-os.
+//! The few settings that no function gives: those of the taskbar, of how everything looks, of the
+//! network time and of the page file. This only looks at them and changes them in mi-os.
 
 use crate::native::{until_null, wide};
 use std::ffi::c_void;
@@ -68,7 +67,7 @@ impl Place {
 
     pub fn text(&self) -> Option<String> {
         const ONLY_TEXT: u32 = 0x2;
-        let text = self.read(ONLY_TEXT, [0; 256])?;
+        let text = self.read(ONLY_TEXT, [0; 2048])?;
         Some(until_null(&text))
     }
 
@@ -86,6 +85,12 @@ impl Place {
         let units = texts.iter().flat_map(|text| wide(text)).chain([0]);
         let data: Vec<u8> = units.flat_map(u16::to_le_bytes).collect();
         self.write(TEXTS, &data)
+    }
+
+    pub fn set_text(&self, text: &str) -> io::Result<()> {
+        const TEXT: u32 = 1;
+        let data: Vec<u8> = wide(text).into_iter().flat_map(u16::to_le_bytes).collect();
+        self.write(TEXT, &data)
     }
 
     pub fn set_number(&self, number: u32) -> io::Result<()> {

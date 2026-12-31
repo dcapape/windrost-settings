@@ -260,6 +260,7 @@ pub mod wm {
     pub const DESTROY: u32 = 0x02;
     pub const SIZE: u32 = 0x05;
     pub const ERASE: u32 = 0x14;
+    pub const COLORS_CHANGED: u32 = 0x15;
     pub const SETTING_CHANGE: u32 = 0x1A;
     pub const TIME_CHANGE: u32 = 0x1E;
     pub const SIZE_LIMITS: u32 = 0x24;
@@ -693,7 +694,6 @@ pub fn start_controls() {
     unsafe { InitCommonControlsEx(&[8, STANDARD | TREES | SLIDERS]) };
 }
 
-/// The control that receives the keys.
 /// The window of the system to choose a color, as `0xRRGGBB`.
 pub fn choose_color(owner: Window, color: u32) -> Option<u32> {
     /// `CHOOSECOLORW`.
@@ -731,6 +731,135 @@ pub fn choose_color(owner: Window, color: u32) -> Option<u32> {
     (chosen != 0).then(|| swap(asked.color))
 }
 
+/// The window of the system to choose a file. `patterns` are those that are shown, as in `*.a;*.b`.
+pub fn choose_file(owner: Window, kind: &str, patterns: &str) -> Option<String> {
+    /// `OPENFILENAMEW`.
+    #[repr(C)]
+    struct Asked {
+        size: u32,
+        owner: usize,
+        module: usize,
+        filter: *const u16,
+        custom: *mut u16,
+        custom_size: u32,
+        index: u32,
+        file: *mut u16,
+        file_size: u32,
+        title: *mut u16,
+        title_size: u32,
+        folder: *const u16,
+        caption: *const u16,
+        flags: u32,
+        places: u32,
+        extension: *const u16,
+        data: usize,
+        hook: usize,
+        template: *const u16,
+        reserved: usize,
+        reserved_too: u32,
+        more_flags: u32,
+    }
+    type Open = unsafe extern "system" fn(*mut Asked) -> i32;
+    const EXPLORER: u32 = 0x8_0000;
+    const MUST_EXIST: u32 = 0x1000 | 0x800;
+    const KEEP_FOLDER: u32 = 0x8;
+    const HIDE_READ_ONLY: u32 = 0x4;
+    // Each text ends in a null, and one more ends the list.
+    let filter = wide(&format!("{kind}\0{patterns}\0"));
+    let mut file = vec![0_u16; 2048];
+    let mut asked = Asked {
+        size: size_of::<Asked>() as u32,
+        owner: owner.0,
+        module: 0,
+        filter: filter.as_ptr(),
+        custom: null_mut(),
+        custom_size: 0,
+        index: 1,
+        file: file.as_mut_ptr(),
+        file_size: file.len() as u32,
+        title: null_mut(),
+        title_size: 0,
+        folder: null(),
+        caption: null(),
+        flags: EXPLORER | MUST_EXIST | KEEP_FOLDER | HIDE_READ_ONLY,
+        places: 0,
+        extension: null(),
+        data: 0,
+        hook: 0,
+        template: null(),
+        reserved: 0,
+        reserved_too: 0,
+        more_flags: 0,
+    };
+    let address = find_in("comdlg32.dll", c"GetOpenFileNameW")?;
+    // SAFETY: it is the type of that function, and everything lives until it comes back.
+    let chosen = unsafe { std::mem::transmute::<*const c_void, Open>(address)(&mut asked) };
+    (chosen != 0).then(|| until_null(&file))
+}
+
+/// The window of the system to choose a folder.
+pub fn choose_folder(owner: Window, title: &str) -> Option<String> {
+    /// `BROWSEINFOW`.
+    #[repr(C)]
+    struct Asked {
+        owner: usize,
+        root: usize,
+        name: *mut u16,
+        title: *const u16,
+        flags: u32,
+        hook: usize,
+        data: usize,
+        image: i32,
+    }
+    type Browse = unsafe extern "system" fn(*mut Asked) -> usize;
+    type PathOf = unsafe extern "system" fn(usize, *mut u16) -> i32;
+    type Free = unsafe extern "system" fn(usize);
+    type Start = unsafe extern "system" fn(usize, u32) -> i32;
+    const ONLY_FOLDERS: u32 = 1;
+    const NEW_LOOK: u32 = 0x40;
+    const ONE_THREAD: u32 = 2;
+    let start = find_in("ole32.dll", c"CoInitializeEx")?;
+    let browse = find_in("shell32.dll", c"SHBrowseForFolderW")?;
+    let path_of = find_in("shell32.dll", c"SHGetPathFromIDListW")?;
+    let free = find_in("ole32.dll", c"CoTaskMemFree")?;
+    let title = wide(title);
+    let mut name = [0_u16; 260];
+    let mut path = [0_u16; 260];
+    let mut asked = Asked {
+        owner: owner.0,
+        root: 0,
+        name: name.as_mut_ptr(),
+        title: title.as_ptr(),
+        flags: ONLY_FOLDERS | NEW_LOOK,
+        hook: 0,
+        data: 0,
+        image: 0,
+    };
+    // SAFETY: they are the types of those functions, and everything lives until they come back.
+    unsafe {
+        std::mem::transmute::<*const c_void, Start>(start)(0, ONE_THREAD);
+        let place = std::mem::transmute::<*const c_void, Browse>(browse)(&mut asked);
+        if place == 0 {
+            return None;
+        }
+        let found = std::mem::transmute::<*const c_void, PathOf>(path_of)(place, path.as_mut_ptr());
+        std::mem::transmute::<*const c_void, Free>(free)(place);
+        (found != 0).then(|| until_null(&path))
+    }
+}
+
+/// In mi-os, a window is dark only if its program says that it knows how to be.
+pub fn use_dark_colors() {
+    if let Some(address) = find_in("user32.dll", c"MiosUseDarkColors") {
+        // SAFETY: it is the type of that function of mi-os.
+        unsafe {
+            let use_them: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(address);
+            use_them(1);
+        }
+    }
+}
+
+/// The control that receives the keys.
 pub fn focused() -> Window {
     // SAFETY: it has no requirements.
     Window(unsafe { GetFocus() })
@@ -777,11 +906,16 @@ pub fn announce_formats() {
         announce_change();
         return;
     }
-    std::thread::spawn(|| {
+    announce("intl");
+}
+
+/// The same with the name of what has changed, which some programs look at.
+pub fn announce(what: &'static str) {
+    std::thread::spawn(move || {
         const EVERYONE: usize = 0xFFFF;
         const SKIP_HUNG: u32 = 2;
         const LONGEST: u32 = 200;
-        let what = wide("intl");
+        let what = wide(what);
         let (text, mut result) = (what.as_ptr() as isize, 0);
         // SAFETY: the text lasts for the whole call.
         unsafe {
@@ -961,11 +1095,14 @@ pub fn icon(drawing: char, side: i32, color: u32) -> usize {
         set_text_color(context, WHITE);
         draw_text(context, font, &drawing.to_string(), area, true);
         GdiFlush();
-        // How white each pixel is says how opaque it is. The color goes already multiplied by it.
+        // How white each pixel is says how opaque it is. The color goes already multiplied by it,
+        // except in mi-os, which does it.
+        let is_multiplied = !crate::system::is_mi_os();
         for at in 0..(side * side) as usize {
             let pixel = bits.add(at);
             let alpha = *pixel >> 8 & 0xFF;
-            let part = |shift: u32| ((color >> shift & 0xFF) * alpha / 255) << shift;
+            let by = if is_multiplied { alpha } else { 0xFF };
+            let part = |shift: u32| ((color >> shift & 0xFF) * by / 255) << shift;
             *pixel = alpha << 24 | part(16) | part(8) | part(0);
         }
         SelectObject(context, old);

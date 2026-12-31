@@ -15,12 +15,14 @@ mod display;
 mod formats;
 mod keyboard;
 mod languages;
+mod look;
 mod manifest;
 mod memory;
 mod mouse;
 mod native;
 mod netsh;
 mod network;
+mod personal;
 mod proxy;
 mod region;
 mod registry;
@@ -28,6 +30,7 @@ mod screen;
 mod sound;
 mod system;
 mod taskbar;
+mod themes;
 mod tree;
 mod typing;
 mod volume;
@@ -59,6 +62,12 @@ pub enum Page {
     Display,
     Night,
     Tint,
+    Personal,
+    Background,
+    Colors,
+    Desktop,
+    Start,
+    Pointer,
     Taskbar,
     Sound,
     Programs,
@@ -72,7 +81,7 @@ pub enum Page {
 }
 
 impl Page {
-    const ALL: [Self; 24] = [
+    const ALL: [Self; 30] = [
         Self::Clock,
         Self::Region,
         Self::Numbers,
@@ -88,6 +97,12 @@ impl Page {
         Self::Display,
         Self::Night,
         Self::Tint,
+        Self::Personal,
+        Self::Background,
+        Self::Colors,
+        Self::Desktop,
+        Self::Start,
+        Self::Pointer,
         Self::Taskbar,
         Self::Sound,
         Self::Programs,
@@ -111,6 +126,12 @@ impl Page {
             Self::Wifi | Self::Short | Self::Long | Self::Proxy => Some(Self::Network),
             Self::NewDevice => Some(Self::Bluetooth),
             Self::Night | Self::Tint => Some(Self::Display),
+            Self::Background
+            | Self::Colors
+            | Self::Desktop
+            | Self::Start
+            | Self::Pointer
+            | Self::Taskbar => Some(Self::Personal),
             Self::Programs => Some(Self::Sound),
             Self::Layouts | Self::Aids => Some(Self::Keyboard),
             Self::About => Some(Self::System),
@@ -119,7 +140,7 @@ impl Page {
             | Self::Network
             | Self::Bluetooth
             | Self::Display
-            | Self::Taskbar
+            | Self::Personal
             | Self::Sound
             | Self::Keyboard
             | Self::Mouse
@@ -130,14 +151,15 @@ impl Page {
 
     /// Those of this system. Windows only lets its own window change the night light and the tint:
     /// there, the page of the screen has the buttons that open it. It is the same with adding a
-    /// Bluetooth device and with the wifi networks.
+    /// Bluetooth device and with the wifi networks. The icons of the desktop are changed there from
+    /// its menu.
     fn shown() -> &'static [Self] {
         static SHOWN: OnceLock<Vec<Page>> = OnceLock::new();
         SHOWN.get_or_init(|| {
             let is_mi_os = system::is_mi_os();
             let is_own = |page: &Self| {
-                use Page::{NewDevice, Night, Tint, Wifi};
-                matches!(page, Night | Tint | NewDevice | Wifi)
+                use Page::{Desktop, NewDevice, Night, Tint, Wifi};
+                matches!(page, Night | Tint | NewDevice | Wifi | Desktop)
             };
             let is_shown = |page: &Self| is_mi_os || !is_own(page);
             Self::ALL.into_iter().filter(is_shown).collect()
@@ -168,6 +190,12 @@ impl Page {
             Self::Display => "Pantalla",
             Self::Night => "Luz nocturna",
             Self::Tint => "Tono",
+            Self::Personal => "Personalización",
+            Self::Background => "Fondo",
+            Self::Colors => "Colores",
+            Self::Desktop => "Escritorio",
+            Self::Start => "Inicio",
+            Self::Pointer => "Puntero",
             Self::Taskbar => "Barra de tareas",
             Self::Sound => "Sonido",
             Self::Programs => "Programas",
@@ -197,6 +225,12 @@ impl Page {
             Self::Display => '\u{E7F4}',
             Self::Night => '\u{E708}',
             Self::Tint => '\u{E790}',
+            Self::Personal => '\u{E771}',
+            Self::Background => '\u{E91B}',
+            Self::Colors => '\u{E790}',
+            Self::Desktop => '\u{E8A9}',
+            Self::Start => '\u{E80F}',
+            Self::Pointer => '\u{E7C9}',
             Self::Taskbar => '\u{E90E}',
             Self::Sound => '\u{E767}',
             Self::Programs => '\u{E9E9}',
@@ -236,6 +270,19 @@ impl Page {
             | "easeofaccess-display" => Some(Self::Display),
             "luz" | "nightlight" => Some(Self::Night),
             "tono" | "easeofaccess-colorfilter" => Some(Self::Tint),
+            "personalizacion" | "personalización" | "temas" | "personalization" | "themes" => {
+                Some(Self::Personal)
+            }
+            "fondo" | "personalization-background" => Some(Self::Background),
+            "colores" | "colors" | "personalization-colors" => Some(Self::Colors),
+            "escritorio" => Some(Self::Desktop),
+            "inicio" | "personalization-start" | "personalization-start-places" => {
+                Some(Self::Start)
+            }
+            "puntero"
+            | "easeofaccess-mousepointer"
+            | "easeofaccess-cursorandpointersize"
+            | "easeofaccess-cursor" => Some(Self::Pointer),
             "barra" | "taskbar" => Some(Self::Taskbar),
             "sonido"
             | "sound"
@@ -268,6 +315,7 @@ fn main() {
         window::show_in(open, page);
         return;
     }
+    native::use_dark_colors();
     native::start_controls();
     if !window::open(page.unwrap_or(Page::Clock)) {
         std::process::exit(1);
@@ -307,6 +355,10 @@ mod tests {
         assert_eq!(Page::parse("ratón"), Some(Page::Mouse));
         assert_eq!(Page::parse("ms-settings:mousetouchpad"), Some(Page::Mouse));
         assert_eq!(Page::parse("Sistema"), Some(Page::System));
+        assert_eq!(Page::parse("personalización"), Some(Page::Personal));
+        let background = "ms-settings:personalization-background";
+        assert_eq!(Page::parse(background), Some(Page::Background));
+        assert_eq!(Page::parse("ms-settings:colors"), Some(Page::Colors));
         assert_eq!(Page::parse("impresoras"), None);
     }
 }
