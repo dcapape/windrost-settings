@@ -26,7 +26,7 @@ machine with windrost.
 | Región | Country, first day of the week, and how dates and times are written, with an example at the top | `región` |
 | Región → Números | Decimal and thousands separators, digits, groups, negative numbers, lists and measures | `números` |
 | Región → Moneda | Symbol, position, separators and digits of the amounts of money | `moneda` |
-| Red | Each network card: state, addresses, DNS servers and data. Turning it off and on, changing its name and asking for the address again. It can be copied as text | `red` |
+| Red | Each network card: state, addresses, DNS servers and data. Turning it off and on, changing its name, whether its network is public or private, and asking for the address again. It can be copied as text | `red` |
 | Red → Wi-Fi | Only in windrost: turning it on and off, the networks around and those that are known, going into them, also into the hidden ones, and forgetting them | `wifi` |
 | Red → IPv4 | Address, mask, gateway and DNS servers, automatic or chosen | `ipv4` |
 | Red → IPv6 | The same, with IPv6 | `ipv6` |

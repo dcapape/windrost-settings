@@ -10,7 +10,10 @@ fn words(page: Page) -> &'static str {
         Page::Numbers => "decimales separador miles negativo digitos cifras medidas metrico listas",
         Page::Money => "divisa simbolo euro dolar cantidades decimales separador",
         Page::Languages => "lengua traduccion espanol ingles preferido programas texto",
-        Page::Network => "internet ethernet adaptador tarjeta mac dhcp conexion estado dns",
+        Page::Network => {
+            "internet ethernet adaptador tarjeta mac dhcp conexion estado dns perfil publica privada \
+             firewall"
+        }
         Page::Wifi => "inalambrica redes contrasena conexion internet wlan",
         Page::Short => "direccion ip mascara subred puerta enlace gateway dns servidor dhcp",
         Page::Long => "direccion ip prefijo puerta enlace gateway dns servidor",

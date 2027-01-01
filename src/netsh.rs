@@ -3,6 +3,7 @@
 //! permission, and that other one is what runs them. The clock and the page file are set in the same
 //! way.
 
+use crate::category::Category;
 use crate::memory;
 use crate::native::{Window, decode_console, run_as_administrator, wm};
 use crate::network::Card;
@@ -183,9 +184,13 @@ fn run(orders: &[String]) -> Result<(), String> {
     const WITHOUT_CONSOLE: u32 = 0x0800_0000;
     let folder = system::folder();
     for order in orders {
-        // This one needs no other program.
+        // These two need no other program.
         if let Some(choice) = memory::Choice::from_order(order) {
             choice.keep()?;
+            continue;
+        }
+        if let Some((category, card)) = Category::from_order(order) {
+            category.apply(&card)?;
             continue;
         }
         let (program, arguments) = order.split_once(' ').unwrap_or((order, ""));
@@ -222,6 +227,7 @@ fn decode(text: &str) -> Option<Vec<String>> {
         let starts = ["netsh interface ", "ipconfig /renew ", "w32tm /"];
         starts.iter().any(|start| order.starts_with(start))
             || memory::Choice::from_order(order).is_some()
+            || Category::from_order(order).is_some()
     };
     orders.iter().all(is_ours).then_some(orders)
 }
@@ -324,7 +330,8 @@ mod tests {
 
     #[test]
     fn orders_in_an_argument() {
-        let orders = vec![switch("Red ñ", false), renew("Red ñ")];
+        let category = Category::Private.order(&[7; 16]);
+        let orders = vec![switch("Red ñ", false), renew("Red ñ"), category];
         assert_eq!(decode(&encode(&orders)), Some(orders));
         assert_eq!(decode(&encode(&["cmd /c dir".into()])), None);
         assert_eq!(decode("xx"), None);

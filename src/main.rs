@@ -9,6 +9,7 @@ mod address;
 mod bar;
 mod bluetooth;
 mod cards;
+mod category;
 mod clock;
 mod com;
 mod devices;

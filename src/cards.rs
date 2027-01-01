@@ -1,5 +1,6 @@
 //! The network page: what each card is doing, its name and whether it is on.
 
+use crate::category::{CHOICES, Category, DOMAIN};
 use crate::native::Window;
 use crate::netsh;
 use crate::network::{Card, Cards, write_speed};
@@ -13,6 +14,7 @@ const NAME: u16 = 211;
 const RENAME: u16 = 212;
 const COPY: u16 = 213;
 const RENEW: u16 = 214;
+const CATEGORY: u16 = 215;
 /// The first of those of `IN_WINDOWS`.
 const MORE: u16 = 220;
 
@@ -32,6 +34,9 @@ pub struct Page {
     is_on: Window,
     name: Window,
     rename: Window,
+    category: Window,
+    /// Its list only has the network of a domain. Nothing until it is filled.
+    has_domain: Cell<Option<bool>>,
     short: Window,
     long: Window,
     gateway: Window,
@@ -54,6 +59,10 @@ impl Page {
         let is_on = builder.switch("Uso", IS_ON, "Habilitado");
         let name = builder.field("Nombre", NAME);
         let rename = builder.button_beside("Cambiar nombre", RENAME);
+        let category = builder.choice("Perfil de red", CATEGORY);
+        builder.note(
+            "Cada red recuerda el suyo, y el firewall tiene reglas para cada uno. En casa, privada.",
+        );
         builder.heading("Direcciones");
         let short = builder.row("Dirección IPv4", "");
         let long = builder.lines("Direcciones IPv6");
@@ -71,6 +80,8 @@ impl Page {
             is_on,
             name,
             rename,
+            category,
+            has_domain: Cell::new(None),
             short,
             long,
             gateway,
@@ -110,6 +121,7 @@ impl Page {
         self.state.set_text(&write_state(has_card, &card));
         self.is_on.enable(has_card);
         self.is_on.send(cb::SET_CHECK, card.is_on.into(), 0);
+        self.show_category(Category::read(&card.guid).filter(|_| card.is_on));
         self.short
             .set_text(&write_addresses(&card, false).join(", "));
         self.long
@@ -133,6 +145,33 @@ impl Page {
         self.rename.enable(self.is_dirty.get());
     }
 
+    fn show_category(&self, category: Option<Category>) {
+        if self.category.send(cb::IS_OPEN, 0, 0) != 0 {
+            return;
+        }
+        let is_domain = category == Some(Category::Domain);
+        if self.has_domain.replace(Some(is_domain)) != Some(is_domain) {
+            self.category.send(cb::RESET, 0, 0);
+            let all = match is_domain {
+                true => vec![DOMAIN],
+                false => CHOICES.map(|one| one.1).into(),
+            };
+            for name in all {
+                self.category.send_text(cb::ADD, name);
+            }
+        }
+        let at = match is_domain {
+            true => Some(0),
+            false => CHOICES.iter().position(|one| Some(one.0) == category),
+        };
+        let at = at.unwrap_or(usize::MAX);
+        if self.category.send(cb::GET_SELECTED, 0, 0) as usize != at {
+            self.category.send(cb::SET_SELECTED, at, 0);
+        }
+        let can_change = category.is_some() && !is_domain;
+        self.category.enable(can_change);
+    }
+
     /// Until it ends, what else is asked for is not heeded.
     fn start(&self, window: Window, order: String) {
         self.state.set_text("Cambiando…");
@@ -145,6 +184,15 @@ impl Page {
         };
         match id {
             Cards::ID if cb::has_chosen(notice) && self.cards.choose() => self.show(),
+            CATEGORY if cb::has_chosen(notice) => {
+                let at = self.category.send(cb::GET_SELECTED, 0, 0) as usize;
+                let now = Category::read(&card.guid);
+                if let Some((chosen, _)) = CHOICES.get(at)
+                    && now.is_some_and(|now| now != *chosen && now != Category::Domain)
+                {
+                    self.start(window, chosen.order(&card.guid));
+                }
+            }
             NAME if notice == field::CHANGED && !self.is_filling.get() => {
                 let new = self.name.text();
                 self.is_dirty.set(new.trim() != card.name);
