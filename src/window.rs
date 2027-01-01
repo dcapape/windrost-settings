@@ -330,13 +330,14 @@ impl Builder<'_> {
         control
     }
 
-    /// The same with a button next to it.
+    /// The same with a button next to it. It gives the control of the value, not that of the button.
     pub fn row_with_button(&mut self, name: &str, value: &str, text: &str, id: u16) -> Window {
         self.label(name);
         let what = ("STATIC", value, TEXT_STYLE, id::TEXT);
-        self.add(what, (VALUE, self.y), (Some(FIELD_WIDTH), ROW));
+        let value = self.add(what, (VALUE, self.y), (Some(FIELD_WIDTH), ROW));
         self.y += ROW;
-        self.button_beside(text, id)
+        self.button_beside(text, id);
+        value
     }
 
     /// The same with several, against the margin, from right to left.
