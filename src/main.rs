@@ -6,6 +6,7 @@
 
 mod about;
 mod address;
+mod apps;
 mod bar;
 mod bluetooth;
 mod cards;
@@ -86,12 +87,13 @@ pub enum Page {
     Aids,
     Mouse,
     Languages,
+    Apps,
     System,
     About,
 }
 
 impl Page {
-    const ALL: [Self; 30] = [
+    const ALL: [Self; 31] = [
         Self::Clock,
         Self::Region,
         Self::Numbers,
@@ -120,6 +122,7 @@ impl Page {
         Self::Layouts,
         Self::Aids,
         Self::Mouse,
+        Self::Apps,
         Self::System,
         Self::About,
     ];
@@ -155,6 +158,7 @@ impl Page {
             | Self::Keyboard
             | Self::Mouse
             | Self::Languages
+            | Self::Apps
             | Self::System => None,
         }
     }
@@ -213,6 +217,7 @@ impl Page {
             Self::Aids => "Accesibilidad",
             Self::Mouse => "Ratón",
             Self::Languages => "Idioma",
+            Self::Apps => "Aplicaciones",
             Self::System => "Sistema",
             Self::About => "Acerca de",
         }
@@ -248,6 +253,7 @@ impl Page {
             Self::Aids => '\u{E776}',
             Self::Mouse => '\u{E962}',
             Self::Languages => '\u{F2B7}',
+            Self::Apps => '\u{E71D}',
             Self::System => '\u{E977}',
             Self::About => '\u{E946}',
         }
@@ -305,6 +311,9 @@ impl Page {
             "accesibilidad" | "easeofaccess-keyboard" => Some(Self::Aids),
             "raton" | "ratón" | "panel" | "mousetouchpad" | "devices-touchpad" => {
                 Some(Self::Mouse)
+            }
+            "aplicaciones" | "desinstalar" | "apps" | "appsfeatures" | "installed-apps" => {
+                Some(Self::Apps)
             }
             "sistema" | "memoria" | "system" | "advancedsystemsettings" => Some(Self::System),
             "acerca" | "about" => Some(Self::About),
@@ -371,6 +380,8 @@ mod tests {
         let background = "ms-settings:personalization-background";
         assert_eq!(Page::parse(background), Some(Page::Background));
         assert_eq!(Page::parse("ms-settings:colors"), Some(Page::Colors));
+        assert_eq!(Page::parse("aplicaciones"), Some(Page::Apps));
+        assert_eq!(Page::parse("ms-settings:appsfeatures"), Some(Page::Apps));
         assert_eq!(Page::parse("impresoras"), None);
     }
 }

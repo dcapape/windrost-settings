@@ -45,6 +45,7 @@ fn words(page: Page) -> &'static str {
         Page::Mouse => {
             "velocidad puntero precision boton principal zurdo rueda lineas doble clic panel tactil"
         }
+        Page::Apps => "desinstalar quitar eliminar borrar programas instaladas version tamano",
         Page::System => "memoria ram archivo paginacion virtual tamano",
         Page::About => "version licencia procesador memoria disco equipo informacion",
     }
@@ -109,6 +110,7 @@ mod tests {
         assert!(find("teclado").contains(&Page::Layouts));
         assert_eq!(find("fondo"), [Page::Background]);
         assert_eq!(find("wi-fi"), [Page::Wifi]);
+        assert_eq!(find("desinstalar"), [Page::Apps]);
     }
 
     #[test]

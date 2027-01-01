@@ -50,6 +50,7 @@ machine with windrost.
 | Teclado → Distribuciones | The layouts to type with: adding, removing and choosing the first one | `distribuciones` |
 | Teclado → Accesibilidad | Sticky keys, filter keys and a sound for the lock keys | `accesibilidad` |
 | Ratón | Speed of the pointer, and going further when it is moved fast; the main button, the lines of the wheel and the time of the double click. In windrost, also the speed of the touchpad, if there is one | `ratón` |
+| Aplicaciones | Those that are installed, with their version, what they take up and when they were installed, and removing them with their own uninstaller. In windrost, those of `gestor` are there too, because it records them in the registry like the others | `aplicaciones` |
 | Sistema | The memory, and the page file with its size and how much of it is in use. In windrost, also choosing that the system manages it, its smallest and largest sizes, or having none, as in the "Virtual memory" window of Windows; it is applied on restarting. In Windows, a button opens that window | `sistema` |
 | Sistema → Acerca de | System, processor, memory and disk, which can be copied as text | `acerca` |
 
@@ -106,6 +107,10 @@ to the user and is changed with `wininet.dll`.
 - The languages of the programs can only be changed in windrost. In Windows the page shows them, and has a button
   that opens the page of Windows, which is also the one that downloads new languages.
 - In Windows, adding a layout may also add its language to those of the user: Windows decides it.
+- The applications are those recorded in the registry, in both systems, and each one is removed
+  with its own uninstaller. Those that are only a file, and the packages of the Microsoft Store,
+  are not there.
+
 - Input methods, voice, other calendars and native digits are not included.
 
 ## State
