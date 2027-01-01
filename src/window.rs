@@ -6,9 +6,9 @@ use crate::native::*;
 use crate::shape::{Colors, Switch, rounded};
 use crate::tree::{Header, Notice, Tree};
 use crate::{
-    CLASS, Page, TITLE, about, address, bar, bluetooth, cards, clock, devices, formats, languages,
-    memory, mouse, netsh, personal, proxy, region, screen, search, themes, typing, volume, wifi,
-    wireless,
+    CLASS, Page, TITLE, about, address, apps, bar, bluetooth, cards, clock, devices, formats,
+    languages, memory, mouse, netsh, personal, proxy, region, screen, search, themes, typing,
+    volume, wifi, wireless,
 };
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
@@ -111,6 +111,7 @@ pub enum Content {
     Taskbar(bar::Page),
     Custom(Box<dyn Custom>),
     Languages(languages::Page),
+    Apps(apps::Page),
     System(memory::Page),
     About(about::About),
 }
@@ -694,6 +695,7 @@ impl App {
             Page::Aids => Content::Aids(typing::Aids::build(&mut builder)),
             Page::Mouse => Content::Mouse(mouse::Page::build(&mut builder)),
             Page::Languages => Content::Languages(languages::Page::build(&mut builder)),
+            Page::Apps => Content::Apps(apps::Page::build(&mut builder)),
             Page::System => Content::System(memory::Page::build(&mut builder)),
             Page::About => Content::About(about::About::build(&mut builder)),
         };
@@ -1181,6 +1183,10 @@ impl App {
             Some(Content::Taskbar(page)) => page.command(self.window, id, notice),
             Some(Content::Custom(page)) => page.command(self.window, id, notice),
             Some(Content::Languages(page)) => page.command(self.window, id, notice),
+            Some(Content::Apps(page)) => {
+                page.command(self.window, id, notice);
+                false
+            }
             Some(Content::Aids(page)) => {
                 page.command(id, notice);
                 false
@@ -1239,6 +1245,8 @@ impl App {
             Some(Content::Layouts(page)) => is_outdated = page.refresh(),
             Some(Content::System(page)) => page.refresh(),
             Some(Content::Languages(page)) => is_outdated = page.refresh(),
+            // An uninstaller ends when it ends, and then the list is another one.
+            Some(Content::Apps(page)) => is_outdated = page.refresh(),
             Some(Content::Aids(page)) if !self.is_sliding.get() => page.refresh(),
             Some(Content::Mouse(page)) if !self.is_sliding.get() => is_outdated = page.refresh(),
             _ => {}
@@ -1250,7 +1258,7 @@ impl App {
         }
         match (is_outdated, self.page.get()) {
             // The buttons that put them in order can be pressed several times.
-            (true, Page::Languages | Page::Layouts) => self.rebuild(),
+            (true, Page::Languages | Page::Layouts | Page::Apps) => self.rebuild(),
             (true, page) => self.show(page),
             _ => {}
         }
@@ -1360,6 +1368,7 @@ impl App {
                 | Content::Aids(_)
                 | Content::Mouse(_)
                 | Content::Languages(_)
+                | Content::Apps(_)
                 | Content::System(_)
                 | Content::About(_),
             )

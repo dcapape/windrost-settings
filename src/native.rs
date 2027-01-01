@@ -475,6 +475,27 @@ const _: () = assert!(size_of::<Execute>() == 112);
 /// Opens a program, after Windows asks whether it is allowed, and waits for it to end. It is not a
 /// failure not to allow it.
 pub fn run_as_administrator(program: &std::path::Path, arguments: &str) -> Result<(), String> {
+    execute(program, arguments, true, true)
+}
+
+/// Opens a program and does not wait for it: an uninstaller, which has its own window and ends
+/// when it ends. With the rights of an administrator if it is asked for, and Windows asks whether
+/// it is allowed. It is not a failure not to allow it.
+pub fn open_program(program: &str, arguments: &str, as_administrator: bool) -> Result<(), String> {
+    execute(
+        std::path::Path::new(program),
+        arguments,
+        as_administrator,
+        false,
+    )
+}
+
+fn execute(
+    program: &std::path::Path,
+    arguments: &str,
+    as_administrator: bool,
+    is_waited: bool,
+) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
     type Run = unsafe extern "system" fn(*mut Execute) -> i32;
     type Start = unsafe extern "system" fn(usize, u32) -> i32;
@@ -488,7 +509,8 @@ pub fn run_as_administrator(program: &std::path::Path, arguments: &str) -> Resul
     let failure = || std::io::Error::last_os_error().to_string();
     let run = find_in("shell32.dll", c"ShellExecuteExW").ok_or_else(failure)?;
     let program: Vec<u16> = program.as_os_str().encode_wide().chain([0]).collect();
-    let (action, parameters) = (wide("runas"), wide(arguments));
+    let action = if as_administrator { "runas" } else { "open" };
+    let (action, parameters) = (wide(action), wide(arguments));
     let mut execute = Execute {
         size: size_of::<Execute>() as u32,
         mask: WAITABLE | NOW,
@@ -514,7 +536,9 @@ pub fn run_as_administrator(program: &std::path::Path, arguments: &str) -> Resul
             };
         }
         if execute.process != 0 {
-            WaitForSingleObject(execute.process, FOREVER);
+            if is_waited {
+                WaitForSingleObject(execute.process, FOREVER);
+            }
             CloseHandle(execute.process);
         }
     }
@@ -764,6 +788,24 @@ impl Window {
         const STOP: u32 = 0x10;
         let title = wide(crate::TITLE);
         unsafe { MessageBoxW(self.0, wide(text).as_ptr(), title.as_ptr(), STOP) };
+    }
+
+    /// Asks, and says whether the answer is yes.
+    pub fn confirm(self, text: &str) -> bool {
+        const YES_NO: u32 = 0x4;
+        const QUESTION: u32 = 0x20;
+        const YES: i32 = 6;
+        let title = wide(crate::TITLE);
+        // SAFETY: the texts end in a null.
+        let answer = unsafe {
+            MessageBoxW(
+                self.0,
+                wide(text).as_ptr(),
+                title.as_ptr(),
+                YES_NO | QUESTION,
+            )
+        };
+        answer == YES
     }
 
     pub fn copy(self, text: &str) {

@@ -1,4 +1,4 @@
-# Opens each page of Personalización and takes a picture of the screen. Only for the machines of GitHub.
+# Opens the page of the applications and each page of Personalización, and takes a picture of the screen. Only for the machines of GitHub.
 param([string]$Program, [string]$Folder)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
@@ -41,7 +41,7 @@ public static class Controls {
 '@
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 New-Item -ItemType Directory -Force $Folder | Out-Null
-foreach ($page in "ms-settings:themes", "fondo", "ms-settings:colors", "escritorio", "inicio", "puntero", "ms-settings:taskbar") {
+foreach ($page in "aplicaciones", "ms-settings:themes", "fondo", "ms-settings:colors", "escritorio", "inicio", "puntero", "ms-settings:taskbar") {
     $process = Start-Process $Program -ArgumentList $page -PassThru
     Start-Sleep 5
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
