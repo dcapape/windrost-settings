@@ -4,7 +4,7 @@ use crate::native::{find_function, find_in, until_null, wide};
 use crate::registry::{Place, Root};
 use std::arch::x86_64::__cpuid;
 use std::ffi::{CStr, c_void};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 
 /// `RTL_OSVERSIONINFOW`.
@@ -66,6 +66,29 @@ fn mi_os_version() -> Option<String> {
 
 pub fn is_mi_os() -> bool {
     mi_os_version().is_some()
+}
+
+/// The one that the package manager of windrost keeps up to date. The record is written last: without
+/// it, it has not been installed whole.
+const UPDATED: &str = r"C:\Program Files\Gestor\configuracion\configuracion.exe";
+const RECORD: &str = r"C:\Program Files\Gestor\configuracion\gestor.txt";
+
+/// Whether `program` is the copy that windrost has in its own folder, which is only for when there is
+/// no other.
+fn is_spare(program: &Path, windows: &Path) -> bool {
+    let same = |one: &Path, other: &Path| one.as_os_str().eq_ignore_ascii_case(other);
+    program.parent().is_some_and(|folder| same(folder, windows))
+}
+
+/// In windrost, opens the updated one in place of the spare one, with the same arguments. If it cannot,
+/// this one goes on.
+pub fn has_opened_updated() -> bool {
+    let is_spare = || std::env::current_exe().is_ok_and(|program| is_spare(&program, &folder()));
+    if !is_mi_os() || !is_spare() || !Path::new(RECORD).is_file() {
+        return false;
+    }
+    let mut updated = std::process::Command::new(UPDATED);
+    updated.args(std::env::args_os().skip(1)).spawn().is_ok()
 }
 
 /// Whether RustShell is the desktop, as in windrost: it can also be used in Windows.
@@ -198,6 +221,17 @@ pub fn size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_copy_of_the_system_is_spare() {
+        let windows = Path::new(r"C:\Windows");
+        assert!(is_spare(
+            Path::new(r"c:\windows\configuracion.exe"),
+            windows
+        ));
+        assert!(!is_spare(Path::new(UPDATED), windows));
+        assert!(!is_spare(Path::new(r"C:\Windows\Temp\a.exe"), windows));
+    }
 
     #[test]
     fn sizes() {

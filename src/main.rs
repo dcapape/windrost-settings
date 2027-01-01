@@ -323,6 +323,9 @@ fn main() {
         window::show_in(open, page);
         return;
     }
+    if system::has_opened_updated() {
+        return;
+    }
     native::use_dark_colors();
     native::start_controls();
     if !window::open(page.unwrap_or(Page::Clock)) {
